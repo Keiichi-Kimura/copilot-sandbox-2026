@@ -12,6 +12,7 @@ import {
   generateSummary,
   parseImportData,
   parseNonNegativeNumber,
+  removeLog,
   roundWeight,
   updateTrainingMax,
   upsertLog,
@@ -213,6 +214,17 @@ describe('記録の作成', () => {
     assert.deepEqual(upsertLog(data, createLog({ memo: '更新' })).logs, [createLog({ memo: '更新' })]);
     assert.equal(upsertLog(data, createLog({ id: 'other' })).logs.length, 2);
     assert.deepEqual(data, createData());
+  });
+
+  test('removeLog はIDが重複していても指定した記録だけを削除する', () => {
+    const first = createLog();
+    const second = createLog({ memo: '同じID' });
+    const data = { ...createData(), logs: [first, second] };
+
+    assert.deepEqual(removeLog(data, second).logs, [first]);
+    assert.equal(data.logs.length, 2);
+    assert.deepEqual(removeLog(createData(), createLog()).logs, [createLog()]);
+    assert.deepEqual(removeLog({ ...data, logs: [] }, first).logs, []);
   });
 
   test('createLogId は日付ごとに最大の連番の次を返す', () => {

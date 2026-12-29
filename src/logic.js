@@ -243,6 +243,18 @@ export function upsertLog(data, log) {
 }
 
 /**
+ * 指定した記録を除いた新しいデータを返す。
+ * インポートしたデータはIDが重複し得るため、IDではなく記録そのもので特定する。
+ *
+ * @param {object} data アプリデータ
+ * @param {object} log data.logs に含まれる記録
+ * @returns {object} 更新後のデータ
+ */
+export function removeLog(data, log) {
+  return { ...data, logs: data.logs.filter((item) => item !== log) };
+}
+
+/**
  * SNS投稿用のサマリーテキストを生成する。
  *
  * @param {object} log ワークアウト記録

@@ -10,10 +10,12 @@ import {
   generateSummary,
   parseImportData,
   parseNonNegativeNumber,
+  removeLog,
   updateTrainingMax,
   upsertLog,
   validateData,
 } from './logic.js';
+import { renderChart } from './chart.js';
 import { CORRUPTED_BACKUP_KEY, createStorage, exportData } from './storage.js';
 
 const TOAST_DURATION_MS = 3000;
@@ -23,6 +25,7 @@ const store = createStorage();
 const loaded = store.load();
 let { data } = loaded;
 let selectedLiftKey = Object.keys(data.lifts)[0];
+let chartLiftKey = selectedLiftKey;
 let selectedWeek = 1;
 // 種目を行き来してもチェックや入力が消えないよう、種目と週ごとに保持する
 const drafts = new Map();
@@ -268,23 +271,48 @@ function createHistoryItem(log) {
   const result = log.amrapReps === null
     ? `TM ${log.tmAtTime}kg`
     : `${log.amrapWeight}kg × ${log.amrapReps} ・ 推定1RM ${log.estimated1RM.toFixed(1)}kg`;
-  const item = createElement('li', {},
+  const { name } = data.lifts[log.liftKey];
+  const body = createElement('div', {},
     createElement('p', {
       className: 'muted',
       text: `${log.date} ・ サイクル${log.cycle} / Week ${log.week}${deload}`,
     }),
-    createElement('p', { text: data.lifts[log.liftKey].name }),
+    createElement('p', { text: name }),
     createElement('p', { text: result }),
   );
-  if (log.memo) item.append(createElement('p', { className: 'muted', text: log.memo }));
-  return item;
+  if (log.memo) body.append(createElement('p', { className: 'muted', text: log.memo }));
+
+  const deleteButton = createElement('button', { text: '削除', className: 'danger' });
+  deleteButton.type = 'button';
+  deleteButton.setAttribute('aria-label', `${log.date} ${name}の記録を削除`);
+  deleteButton.addEventListener('click', () => {
+    if (confirm(`この記録を削除しますか？\n\n${log.date} ${name}\n${result}`)) deleteLog(log);
+  });
+  return createElement('li', {}, body, deleteButton);
 }
 
+function deleteLog(log) {
+  if (!commit(removeLog(data, log), '記録を削除しました')) return;
+  // 削除した記録を「記録済み」扱いのままにせず、もう一度保存できるようにする
+  for (const draft of drafts.values()) {
+    if (draft.saved === log) draft.saved = null;
+  }
+  updateResult();
+  renderHistory();
+}
+
+function updateChart() {
+  $('chart-lift-select').value = chartLiftKey;
+  renderChart($('chart-container'), data.logs, chartLiftKey, data.lifts[chartLiftKey].name);
+}
+
+// 記録が変わる操作（保存・削除・インポート）はすべてここを通り、グラフも更新される
 function renderHistory() {
   // 新しい日付を上にする。同じ日は後から保存したものを上にする
   const logs = [...data.logs].reverse().sort((a, b) => b.date.localeCompare(a.date));
   $('history-empty').hidden = logs.length > 0;
   $('history-list').replaceChildren(...logs.map(createHistoryItem));
+  updateChart();
 }
 
 function downloadBackup() {
@@ -349,9 +377,13 @@ async function importBackup(input) {
 
 function renderAll() {
   $('cycle-label').textContent = `サイクル ${data.cycle}`;
-  $('lift-select').replaceChildren(
-    ...Object.entries(data.lifts).map(([key, lift]) => new Option(lift.name, key)),
-  );
+  for (const id of ['lift-select', 'chart-lift-select']) {
+    $(id).replaceChildren(
+      ...Object.entries(data.lifts).map(([key, lift]) => new Option(lift.name, key)),
+    );
+  }
+  // インポートで表示中の種目がなくなる場合がある
+  if (!Object.hasOwn(data.lifts, chartLiftKey)) [chartLiftKey] = Object.keys(data.lifts);
   renderWorkout();
   renderTmList();
   renderHistory();
@@ -373,6 +405,10 @@ function bindEvents() {
   $('lift-select').addEventListener('change', (event) => {
     selectedLiftKey = event.target.value;
     renderWorkout();
+  });
+  $('chart-lift-select').addEventListener('change', (event) => {
+    chartLiftKey = event.target.value;
+    updateChart();
   });
   $('week-selector').addEventListener('click', (event) => {
     const { week } = event.target.dataset;
