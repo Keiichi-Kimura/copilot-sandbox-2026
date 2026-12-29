@@ -121,7 +121,7 @@ project-root/
 - [ ] **品質**: `node --test` の全テストが成功し、ブラウザのコンソールエラーがない
 
 ## 7. 実装ステップ（Agent作業用チェックリスト）
-- [ ] **Step 1**: ディレクトリ構成、`src/logic.js` の実装、`tests/logic.test.js` の作成および `node --test` 全件パス確認
+- [x] **Step 1**: ディレクトリ構成、`src/logic.js` の実装、`tests/logic.test.js` の作成および `node --test` 全件パス確認
 - [ ] **Step 2**: `src/storage.js` の実装（保存・読込・JSONエクスポート/インポート検証）とテスト追加
 - [ ] **Step 3**: `index.html`、`style.css`、`src/ui.js` の実装（ワークアウト画面、プレート表示、TM管理、SNSコピー）
 - [ ] **Step 4**: `src/chart.js`（推定1RM推移グラフ）の実装、異常系・モバイル表示の調整、全体テスト再実行

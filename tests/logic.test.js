@@ -1,0 +1,260 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import {
+  advanceCycle,
+  calculatePlates,
+  calculateWorkoutSets,
+  estimate1RM,
+  generateSummary,
+  parseImportData,
+  roundWeight,
+  updateTrainingMax,
+  validateData,
+} from '../src/logic.js';
+
+const createData = () => ({
+  version: 2,
+  settings: { barWeight: 20, roundingUnit: 2.5, availablePlates: [20, 15, 10, 5, 2.5, 1.25] },
+  cycle: 1,
+  lifts: {
+    bench: { name: 'ベンチプレス', tm: 81.5, increment: 2.5 },
+    squat: { name: 'スクワット', tm: 91, increment: 5 },
+  },
+  logs: [createLog()],
+});
+
+const createLog = (overrides = {}) => ({
+  id: 'log-20261229-001',
+  date: '2026-12-29',
+  cycle: 1,
+  week: 1,
+  liftKey: 'bench',
+  tmAtTime: 81.5,
+  amrapWeight: 70,
+  amrapReps: 8,
+  estimated1RM: 88.7,
+  memo: '',
+  ...overrides,
+});
+
+const summarize = (sets) => sets.map((s) => [s.weight, s.reps, s.isAmrap]);
+
+describe('roundWeight', () => {
+  test('最も近い2.5kg単位に丸め、中間値は切り上げる', () => {
+    assert.equal(roundWeight(61.2), 60);
+    assert.equal(roundWeight(61.25), 62.5);
+    assert.equal(roundWeight(69.275), 70);
+    assert.equal(roundWeight(0), 0);
+  });
+
+  test('浮動小数点誤差で中間値が切り捨てられない', () => {
+    // 0.35 / 0.1 は 3.4999999999999996 になる
+    assert.equal(roundWeight(0.35, 0.1), 0.4);
+  });
+
+  test('下限を適用する', () => {
+    assert.equal(roundWeight(12, 2.5, 20), 20);
+  });
+
+  test('不正な値は例外', () => {
+    for (const value of [-1, NaN, Infinity, null, undefined, '60']) {
+      assert.throws(() => roundWeight(value), RangeError);
+    }
+    assert.throws(() => roundWeight(60, 0), RangeError);
+  });
+});
+
+describe('calculateWorkoutSets', () => {
+  const expectedMain = {
+    1: [[65, 5, false], [75, 5, false], [85, 5, true]],
+    2: [[70, 3, false], [80, 3, false], [90, 3, true]],
+    3: [[75, 5, false], [85, 3, false], [95, 1, true]],
+    4: [[40, 5, false], [50, 5, false], [60, 5, false]],
+  };
+
+  for (const [week, expected] of Object.entries(expectedMain)) {
+    test(`Week ${week} のウォームアップとメインセット`, () => {
+      // TM=100なら重量が割合と一致する
+      const { warmup, main } = calculateWorkoutSets(100, Number(week));
+      assert.deepEqual(summarize(warmup), [[40, 5, false], [50, 5, false], [60, 3, false]]);
+      assert.deepEqual(summarize(main), expected);
+    });
+  }
+
+  test('小数のTMを丸める', () => {
+    const { main } = calculateWorkoutSets(81.5, 1);
+    assert.deepEqual(main.map((s) => s.weight), [52.5, 60, 70]);
+  });
+
+  test('バー重量未満はバー重量になる', () => {
+    for (const tm of [0, 30]) {
+      assert.equal(calculateWorkoutSets(tm, 1).warmup[0].weight, 20);
+    }
+  });
+
+  test('範囲外の週や不正なTMは例外', () => {
+    for (const week of [0, 5, 1.5, null]) {
+      assert.throws(() => calculateWorkoutSets(100, week), RangeError);
+    }
+    assert.throws(() => calculateWorkoutSets(-1, 1), RangeError);
+    assert.throws(() => calculateWorkoutSets(NaN, 1), RangeError);
+  });
+});
+
+describe('calculatePlates', () => {
+  test('片側の構成を大きいプレートから算出する', () => {
+    assert.deepEqual(calculatePlates(70), [{ weight: 20, count: 1 }, { weight: 5, count: 1 }]);
+    assert.deepEqual(calculatePlates(22.5), [{ weight: 1.25, count: 1 }]);
+  });
+
+  test('同じプレートを複数枚使う', () => {
+    assert.deepEqual(calculatePlates(140), [{ weight: 20, count: 3 }]);
+  });
+
+  test('バー重量以下は空配列', () => {
+    for (const weight of [0, 10, 20]) {
+      assert.deepEqual(calculatePlates(weight), []);
+    }
+  });
+
+  test('並び順に依存せず、表現できない端数は切り捨てる', () => {
+    assert.deepEqual(calculatePlates(47, 20, [2.5, 10]), [
+      { weight: 10, count: 1 },
+      { weight: 2.5, count: 1 },
+    ]);
+    assert.deepEqual(calculatePlates(100, 20, []), []);
+  });
+
+  test('不正な値は例外', () => {
+    assert.throws(() => calculatePlates(-5), RangeError);
+    assert.throws(() => calculatePlates(60, NaN), RangeError);
+    assert.throws(() => calculatePlates(60, 20, [0]), RangeError);
+  });
+});
+
+describe('estimate1RM', () => {
+  test('Epley式を小数第1位に丸める', () => {
+    assert.equal(estimate1RM(70, 8), 88.7);
+    assert.equal(estimate1RM(100, 10), 133.3);
+  });
+
+  test('0回と1回は挙上重量を返す', () => {
+    assert.equal(estimate1RM(70, 0), 70);
+    assert.equal(estimate1RM(70, 1), 70);
+  });
+
+  test('不正な値は例外', () => {
+    assert.throws(() => estimate1RM(70, -1), RangeError);
+    assert.throws(() => estimate1RM(70, 2.5), RangeError);
+    assert.throws(() => estimate1RM(70, null), RangeError);
+    assert.throws(() => estimate1RM(-70, 5), RangeError);
+  });
+});
+
+describe('TMとサイクルの更新', () => {
+  test('advanceCycle は全種目に増分を加え、元データを変更しない', () => {
+    const data = createData();
+    const next = advanceCycle(data);
+    assert.equal(next.cycle, 2);
+    assert.equal(next.lifts.bench.tm, 84);
+    assert.equal(next.lifts.squat.tm, 96);
+    assert.deepEqual(data, createData());
+  });
+
+  test('updateTrainingMax は指定種目だけを変更する', () => {
+    const data = createData();
+    const next = updateTrainingMax(data, 'bench', 85);
+    assert.equal(next.lifts.bench.tm, 85);
+    assert.equal(next.lifts.squat.tm, 91);
+    assert.deepEqual(data, createData());
+  });
+
+  test('updateTrainingMax は未知の種目と不正なTMを拒否する', () => {
+    assert.throws(() => updateTrainingMax(createData(), 'curl', 40), RangeError);
+    assert.throws(() => updateTrainingMax(createData(), 'toString', 40), RangeError);
+    assert.throws(() => updateTrainingMax(createData(), 'bench', -1), RangeError);
+  });
+});
+
+describe('generateSummary', () => {
+  test('日付、サイクル/週、種目、実績、推定1RMを出力する', () => {
+    assert.equal(
+      generateSummary(createLog(), 'ベンチプレス'),
+      [
+        '📅 2026-12-29',
+        'サイクル1 / Week 1',
+        'ベンチプレス',
+        '・52.5kg × 5',
+        '・60kg × 5',
+        '・70kg × 8 (AMRAP)',
+        '推定1RM: 88.7kg',
+      ].join('\n'),
+    );
+  });
+
+  test('AMRAPが0回でも実績として出力する', () => {
+    const text = generateSummary(createLog({ amrapReps: 0, estimated1RM: 70 }), 'ベンチプレス');
+    assert.match(text, /70kg × 0 \(AMRAP\)/);
+    assert.match(text, /推定1RM: 70\.0kg/);
+  });
+
+  test('Deloadは推定1RMを省略する', () => {
+    const log = createLog({ week: 4, amrapWeight: null, amrapReps: null, estimated1RM: null });
+    const text = generateSummary(log, 'ベンチプレス');
+    assert.match(text, /Week 4 \(Deload\)/);
+    assert.doesNotMatch(text, /AMRAP|推定1RM/);
+  });
+});
+
+describe('validateData / parseImportData', () => {
+  test('正しいデータと履歴0件を受け付ける', () => {
+    assert.deepEqual(validateData(createData()), { valid: true, errors: [] });
+    assert.equal(validateData({ ...createData(), logs: [] }).valid, true);
+  });
+
+  test('AMRAP項目のnullはDeloadだけ認める', () => {
+    const empty = { amrapWeight: null, amrapReps: null, estimated1RM: null };
+    const validate = (week) =>
+      validateData({ ...createData(), logs: [createLog({ week, ...empty })] }).valid;
+    assert.equal(validate(4), true);
+    assert.equal(validate(1), false);
+  });
+
+  const invalidCases = {
+    'versionが違う': (d) => { d.version = 1; },
+    'cycleが0': (d) => { d.cycle = 0; },
+    'settingsがない': (d) => { delete d.settings; },
+    '丸め単位が0': (d) => { d.settings.roundingUnit = 0; },
+    'プレートに負数': (d) => { d.settings.availablePlates = [-5]; },
+    'liftsが空': (d) => { d.lifts = {}; },
+    'TMが文字列': (d) => { d.lifts.bench.tm = '80'; },
+    'logsが配列でない': (d) => { d.logs = {}; },
+    'logがnull': (d) => { d.logs = [null]; },
+    '実在しない日付': (d) => { d.logs[0].date = '2026-02-30'; },
+    'weekが範囲外': (d) => { d.logs[0].week = 5; },
+    'weekが文字列': (d) => { d.logs[0].week = '1'; },
+    '未知の種目': (d) => { d.logs[0].liftKey = 'curl'; },
+  };
+
+  for (const [name, corrupt] of Object.entries(invalidCases)) {
+    test(`拒否する: ${name}`, () => {
+      const data = createData();
+      corrupt(data);
+      const result = parseImportData(JSON.stringify(data));
+      assert.equal(result.valid, false);
+      assert.equal(result.data, null);
+      assert.ok(result.errors.length > 0);
+    });
+  }
+
+  test('壊れたJSONやオブジェクト以外は例外を投げずに拒否する', () => {
+    for (const text of ['', '{broken', 'null', '[]', '1']) {
+      assert.equal(parseImportData(text).valid, false, text);
+    }
+  });
+
+  test('正しいJSONはデータを返す', () => {
+    assert.deepEqual(parseImportData(JSON.stringify(createData())).data, createData());
+  });
+});
