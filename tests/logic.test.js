@@ -5,11 +5,16 @@ import {
   advanceCycle,
   calculatePlates,
   calculateWorkoutSets,
+  createLogId,
+  createWorkoutLog,
   estimate1RM,
+  formatLocalDate,
   generateSummary,
   parseImportData,
+  parseNonNegativeNumber,
   roundWeight,
   updateTrainingMax,
+  upsertLog,
   validateData,
 } from '../src/logic.js';
 
@@ -174,6 +179,59 @@ describe('TMとサイクルの更新', () => {
     assert.throws(() => updateTrainingMax(createData(), 'curl', 40), RangeError);
     assert.throws(() => updateTrainingMax(createData(), 'toString', 40), RangeError);
     assert.throws(() => updateTrainingMax(createData(), 'bench', -1), RangeError);
+  });
+});
+
+describe('記録の作成', () => {
+  const input = { id: 'log-20261230-001', date: '2026-12-30', liftKey: 'bench', week: 1 };
+
+  test('AMRAPの重量と推定1RMを持つ、検証に通る記録を作る', () => {
+    const data = createData();
+    const log = createWorkoutLog(data, { ...input, amrapReps: 8 });
+
+    assert.equal(log.tmAtTime, 81.5);
+    assert.equal(log.amrapWeight, 70);
+    assert.equal(log.estimated1RM, 88.7);
+    assert.equal(validateData(upsertLog(data, log)).valid, true);
+  });
+
+  test('AMRAPが未入力なら推定1RMはnullで、0回は記録できる', () => {
+    assert.equal(createWorkoutLog(createData(), input).estimated1RM, null);
+    assert.equal(createWorkoutLog(createData(), { ...input, amrapReps: 0 }).estimated1RM, 70);
+  });
+
+  test('DeloadはAMRAP項目をすべてnullにする', () => {
+    const data = createData();
+    const log = createWorkoutLog(data, { ...input, week: 4, amrapReps: 5 });
+
+    assert.deepEqual([log.amrapWeight, log.amrapReps, log.estimated1RM], [null, null, null]);
+    assert.equal(validateData(upsertLog(data, log)).valid, true);
+  });
+
+  test('upsertLog は同じIDを置き換え、新しいIDを追加する', () => {
+    const data = createData();
+    assert.deepEqual(upsertLog(data, createLog({ memo: '更新' })).logs, [createLog({ memo: '更新' })]);
+    assert.equal(upsertLog(data, createLog({ id: 'other' })).logs.length, 2);
+    assert.deepEqual(data, createData());
+  });
+
+  test('createLogId は日付ごとに最大の連番の次を返す', () => {
+    const logs = [createLog({ id: 'log-20261229-003' }), createLog({ id: 'imported' })];
+    assert.equal(createLogId([], '2026-12-29'), 'log-20261229-001');
+    assert.equal(createLogId(logs, '2026-12-29'), 'log-20261229-004');
+    assert.equal(createLogId(logs, '2026-12-30'), 'log-20261230-001');
+  });
+
+  test('formatLocalDate は端末の日付をゼロ埋めする', () => {
+    assert.equal(formatLocalDate(new Date(2026, 0, 5, 0, 30)), '2026-01-05');
+  });
+
+  test('parseNonNegativeNumber は空欄や不正な値をnullにする', () => {
+    assert.equal(parseNonNegativeNumber('0'), 0);
+    assert.equal(parseNonNegativeNumber('81.5'), 81.5);
+    for (const value of ['', ' ', '-1', 'abc', 'Infinity', null, undefined]) {
+      assert.equal(parseNonNegativeNumber(value), null, String(value));
+    }
   });
 });
 

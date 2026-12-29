@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>5/3/1 トレーニング管理</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="src/ui.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <h1>5/3/1 Tracker</h1>
+    <p id="cycle-label"></p>
+  </header>
+
+  <p id="warning" class="warning" role="alert" hidden></p>
+
+  <main>
+    <section id="panel-workout" class="panel" role="tabpanel" aria-labelledby="tab-workout">
+      <div class="card">
+        <label class="field">
+          <span>種目</span>
+          <select id="lift-select"></select>
+        </label>
+        <div id="week-selector" class="segmented" role="group" aria-label="週">
+          <button type="button" data-week="1">Week 1</button>
+          <button type="button" data-week="2">Week 2</button>
+          <button type="button" data-week="3">Week 3</button>
+          <button type="button" data-week="4">Deload</button>
+        </div>
+        <p id="tm-label" class="muted"></p>
+      </div>
+
+      <div class="card">
+        <h2>ウォームアップ</h2>
+        <ul id="warmup-sets" class="sets"></ul>
+        <h2>メインセット</h2>
+        <ul id="main-sets" class="sets"></ul>
+      </div>
+
+      <div class="card">
+        <div id="amrap-area">
+          <label class="field">
+            <span>AMRAP 実績レップ数</span>
+            <input id="amrap-reps" type="number" inputmode="numeric" min="0" step="1">
+          </label>
+          <p class="estimate">推定1RM: <output id="estimate">-</output></p>
+        </div>
+        <label class="field">
+          <span>メモ</span>
+          <input id="memo" type="text" autocomplete="off">
+        </label>
+        <button id="save-log" type="button" class="primary"></button>
+      </div>
+
+      <div class="card">
+        <h2>SNSサマリー</h2>
+        <textarea id="summary" rows="9" readonly aria-label="SNSサマリー"></textarea>
+        <button id="copy-summary" type="button">コピー</button>
+      </div>
+    </section>
+
+    <section id="panel-tm" class="panel" role="tabpanel" aria-labelledby="tab-tm" hidden>
+      <div class="card">
+        <h2>Training Max (kg)</h2>
+        <div id="tm-list"></div>
+      </div>
+      <button id="advance-cycle" type="button" class="primary">次のサイクルへ進む</button>
+    </section>
+
+    <section id="panel-history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <div class="card">
+        <h2>推定1RM推移</h2>
+        <div id="chart-container" class="chart"></div>
+      </div>
+
+      <div class="card">
+        <h2>履歴</h2>
+        <p id="history-empty" class="muted">記録はまだありません。</p>
+        <ul id="history-list" class="history"></ul>
+      </div>
+
+      <div class="card">
+        <h2>バックアップ</h2>
+        <button id="export-data" type="button">JSONをエクスポート</button>
+        <label class="field">
+          <span>JSONをインポート</span>
+          <input id="import-file" type="file" accept="application/json,.json">
+        </label>
+        <p id="import-error" class="error" role="alert" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <p id="toast" class="toast" role="status" hidden></p>
+
+  <nav class="tab-bar" role="tablist">
+    <button id="tab-workout" type="button" role="tab" aria-selected="true" aria-controls="panel-workout">ワークアウト</button>
+    <button id="tab-tm" type="button" role="tab" aria-selected="false" aria-controls="panel-tm">TM管理</button>
+    <button id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="panel-history">履歴・設定</button>
+  </nav>
+</body>
+</html>

@@ -156,6 +156,93 @@ export function advanceCycle(data) {
 }
 
 /**
+ * 入力欄の文字列を0以上の数値にする。
+ *
+ * @param {string} text 入力値
+ * @returns {number | null} 数値。空欄や不正な値は null
+ */
+export function parseNonNegativeNumber(text) {
+  // Number('') は 0 になるため、空欄を先に除く
+  if (typeof text !== 'string' || text.trim() === '') {
+    return null;
+  }
+  const value = Number(text);
+  return isNonNegative(value) ? value : null;
+}
+
+/**
+ * 端末のタイムゾーンで日付を YYYY-MM-DD にする（toISOStringはUTCになり日付がずれる）。
+ *
+ * @param {Date} [date] 対象日時
+ * @returns {string} 日付文字列
+ */
+export function formatLocalDate(date = new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * 日付ごとの連番を持つ記録IDを生成する。
+ *
+ * @param {{id: string}[]} logs 既存の記録
+ * @param {string} date YYYY-MM-DD
+ * @returns {string} 例: log-20261229-001
+ */
+export function createLogId(logs, date) {
+  const prefix = `log-${date.replaceAll('-', '')}-`;
+  const numbers = logs
+    .filter((log) => log.id.startsWith(prefix))
+    .map((log) => Number(log.id.slice(prefix.length)))
+    .filter(Number.isInteger);
+  return `${prefix}${String(Math.max(0, ...numbers) + 1).padStart(3, '0')}`;
+}
+
+/**
+ * 現在のTMとサイクルからワークアウト記録を組み立てる。
+ *
+ * @param {object} data アプリデータ
+ * @param {{id: string, date: string, liftKey: string, week: number,
+ *   amrapReps?: number | null, memo?: string}} input 入力内容
+ * @returns {object} 記録。AMRAPがない週や未入力の場合、推定1RMは null
+ */
+export function createWorkoutLog(data, input) {
+  const { id, date, liftKey, week, amrapReps = null, memo = '' } = input;
+  assertValid(Object.hasOwn(data.lifts, liftKey), `種目がありません: ${liftKey}`);
+
+  const { tm } = data.lifts[liftKey];
+  const amrapSet = calculateWorkoutSets(tm, week, data.settings).main.find((set) => set.isAmrap);
+  const reps = amrapSet ? amrapReps : null;
+  return {
+    id,
+    date,
+    cycle: data.cycle,
+    week,
+    liftKey,
+    tmAtTime: tm,
+    amrapWeight: amrapSet?.weight ?? null,
+    amrapReps: reps,
+    estimated1RM: reps === null ? null : estimate1RM(amrapSet.weight, reps),
+    memo,
+  };
+}
+
+/**
+ * 同じIDの記録は置き換え、なければ末尾に追加した新しいデータを返す。
+ *
+ * @param {object} data アプリデータ
+ * @param {object} log ワークアウト記録
+ * @returns {object} 更新後のデータ
+ */
+export function upsertLog(data, log) {
+  const exists = data.logs.some((item) => item.id === log.id);
+  const logs = exists
+    ? data.logs.map((item) => (item.id === log.id ? log : item))
+    : [...data.logs, log];
+  return { ...data, logs };
+}
+
+/**
  * SNS投稿用のサマリーテキストを生成する。
  *
  * @param {object} log ワークアウト記録
