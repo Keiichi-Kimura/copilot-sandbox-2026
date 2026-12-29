@@ -116,7 +116,9 @@ project-root/
 │   ├── logic.test.js        # logic.js の単体テスト（node --test で実行）
 │   ├── storage.test.js      # storage.js の単体テスト（モックStorageを使用）
 │   └── chart.test.js        # chart.js のデータ整形・座標計算の単体テスト
+├── icons/                   # アプリアイコン（SVGと、そこから書き出したPNG）
 ├── index.html               # エントリーポイント
+├── manifest.json            # ホーム画面から全画面表示するためのWebアプリマニフェスト
 └── style.css                # モバイルファーストのスタイルシート（タップ領域44px以上）
 ```
 - **設計方針**: `src/logic.js` はDOMや `localStorage` に一切依存しない純粋関数とし、計算仕様の正しさを `node --test` で保証すること。

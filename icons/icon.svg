@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 角丸はOS側で付くため、背景は全面塗り（透過なし）にする -->
+  <rect width="512" height="512" fill="#0060d0"/>
+  <g fill="#fff">
+    <rect x="88" y="174" width="336" height="20" rx="8"/>
+    <rect x="112" y="136" width="24" height="96" rx="8"/>
+    <rect x="142" y="112" width="32" height="144" rx="10"/>
+    <rect x="338" y="112" width="32" height="144" rx="10"/>
+    <rect x="376" y="136" width="24" height="96" rx="8"/>
+  </g>
+  <g fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M174 290H127L123 329Q135 322 149 322C166 322 176 334 176 350C176 367 164 378 148 378Q133 378 121 369"/>
+    <path d="M194 380L222 288"/>
+    <path d="M244 298Q254 290 268 290C283 290 293 299 293 311C293 324 282 332 264 332C284 332 296 341 296 355C296 369 283 378 267 378Q252 378 241 369"/>
+    <path d="M314 380L342 288"/>
+    <path d="M362 308L384 290V378"/>
+  </g>
+</svg>
