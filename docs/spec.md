@@ -71,7 +71,7 @@
     "squat": { "name": "スクワット", "tm": 91.0, "increment": 5.0 },
     "deadlift": { "name": "デッドリフト", "tm": 121.5, "increment": 5.0 },
     "ohp": { "name": "ショルダープレス", "tm": 50.0, "increment": 2.5 },
-    "incline": { "name": "インクラインベンチ", "tm": 65.0, "increment": 2.5 }
+    "incline": { "name": "インクラインベンチプレス", "tm": 65.0, "increment": 2.5 }
   },
   "logs": [
     {
@@ -90,6 +90,9 @@
 }
 ```
 
+- **初期データ**: 初回起動時は上記の種目・TMを使い、`logs` は空配列とする。
+- **破損データの退避**: 読み込んだデータが不正な場合は、元の文字列を `w531_tracker_data_v2_corrupted` に退避してから初期データを使う。
+
 ## 5. ディレクトリ構成・モジュール設計
 ```text
 project-root/
@@ -101,7 +104,8 @@ project-root/
 │   ├── chart.js             # 推定1RM推移の軽量SVG折れ線グラフ描画
 │   └── ui.js                # DOM操作・タブ切り替え・イベントハンドリング
 ├── tests/
-│   └── logic.test.js        # logic.js の単体テスト（node --test で実行）
+│   ├── logic.test.js        # logic.js の単体テスト（node --test で実行）
+│   └── storage.test.js      # storage.js の単体テスト（モックStorageを使用）
 ├── index.html               # エントリーポイント
 └── style.css                # モバイルファーストのスタイルシート（タップ領域44px以上）
 ```
@@ -122,6 +126,6 @@ project-root/
 
 ## 7. 実装ステップ（Agent作業用チェックリスト）
 - [x] **Step 1**: ディレクトリ構成、`src/logic.js` の実装、`tests/logic.test.js` の作成および `node --test` 全件パス確認
-- [ ] **Step 2**: `src/storage.js` の実装（保存・読込・JSONエクスポート/インポート検証）とテスト追加
+- [x] **Step 2**: `src/storage.js` の実装（保存・読込・JSONエクスポート/インポート検証）とテスト追加
 - [ ] **Step 3**: `index.html`、`style.css`、`src/ui.js` の実装（ワークアウト画面、プレート表示、TM管理、SNSコピー）
 - [ ] **Step 4**: `src/chart.js`（推定1RM推移グラフ）の実装、異常系・モバイル表示の調整、全体テスト再実行

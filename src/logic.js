@@ -211,7 +211,8 @@ const LOG_RULES = {
   id: isNonEmptyString,
   date: isDateString,
   cycle: isPositiveInteger,
-  week: (value) => Object.hasOwn(MAIN_SCHEMES, value) && Number.isInteger(value),
+  // hasOwnは文字列に変換できないオブジェクトで例外になるため、先に型を確認する
+  week: (value) => Number.isInteger(value) && Object.hasOwn(MAIN_SCHEMES, value),
   liftKey: isNonEmptyString,
   tmAtTime: isNonNegative,
   amrapWeight: isNonNegative,
