@@ -150,6 +150,11 @@ button:disabled {
   color: #fff;
 }
 
+/* 6択は1行に並べるとボタンが狭くなるため、2行にする */
+.segmented.periods {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .sets,
 .history {
   margin: 0;

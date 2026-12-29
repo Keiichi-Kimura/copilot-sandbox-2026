@@ -26,6 +26,7 @@ const loaded = store.load();
 let { data } = loaded;
 let selectedLiftKey = Object.keys(data.lifts)[0];
 let chartLiftKey = selectedLiftKey;
+let chartPeriod = 'all';
 let selectedWeek = 1;
 // 種目を行き来してもチェックや入力が消えないよう、種目と週ごとに保持する
 const drafts = new Map();
@@ -303,7 +304,15 @@ function deleteLog(log) {
 
 function updateChart() {
   $('chart-lift-select').value = chartLiftKey;
-  renderChart($('chart-container'), data.logs, chartLiftKey, data.lifts[chartLiftKey].name);
+  for (const button of $('chart-period').children) {
+    button.setAttribute('aria-pressed', String(button.dataset.period === chartPeriod));
+  }
+  renderChart($('chart-container'), data.logs, {
+    liftKey: chartLiftKey,
+    liftName: data.lifts[chartLiftKey].name,
+    period: chartPeriod,
+    today: formatLocalDate(),
+  });
 }
 
 // 記録が変わる操作（保存・削除・インポート）はすべてここを通り、グラフも更新される
@@ -410,6 +419,12 @@ function bindEvents() {
     chartLiftKey = event.target.value;
     updateChart();
   });
+  $('chart-period').addEventListener('click', (event) => {
+    const { period } = event.target.dataset;
+    if (!period) return;
+    chartPeriod = period;
+    updateChart();
+  });
   $('week-selector').addEventListener('click', (event) => {
     const { week } = event.target.dataset;
     if (!week) return;
@@ -431,7 +446,9 @@ function bindEvents() {
   $('import-file').addEventListener('change', (event) => importBackup(event.target));
   // タブを開いたまま日付が変わっても、表示を当日に合わせる
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) updateResult();
+    if (document.hidden) return;
+    updateResult();
+    updateChart();
   });
 }
 

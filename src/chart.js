@@ -7,9 +7,19 @@ export const PLOT_AREA = Object.freeze({ left: 44, right: 312, top: 32, bottom: 
 const MIN_POINTS = 2;
 // 両端の点の数値や日付が、縦軸の目盛りや画面端と重ならないための内側の余白
 const INSET_X = 20;
-const MIN_DATE_GAP = 56;
-// これより点が多いと数値同士が重なるため、最新値だけを表示する
+// これより点が多いと数値が読みにくくなるため、最新値だけを表示する
 const MAX_LABELED_POINTS = 6;
+// 数値ラベル1つが占める大きさの目安
+const VALUE_LABEL = Object.freeze({ width: 36, height: 13 });
+const MS_PER_DAY = 86_400_000;
+const PERIODS = Object.freeze({
+  '1w': { days: 7 },
+  '1m': { months: 1 },
+  '3m': { months: 3 },
+  '6m': { months: 6 },
+  '1y': { months: 12 },
+  all: {},
+});
 // 差がごくわずかな値でも、目盛りが同じ表示にならないようにする下限
 const MIN_Y_STEP = 0.5;
 const FLAT_RANGE_PADDING = 2.5;
@@ -29,14 +39,59 @@ export function buildChartSeries(logs, liftKey) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+const toDayNumber = (date) => Date.parse(`${date}T00:00:00Z`) / MS_PER_DAY;
+const fromDayNumber = (day) => new Date(day * MS_PER_DAY).toISOString().slice(0, 10);
+
+// 移動先の月に同じ日がない場合は月末にする（例: 3/31の1ヶ月前は2月末）
+function subtractMonths(date, months) {
+  const [year, month, day] = date.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month - months, 0)).getUTCDate();
+  const result = new Date(Date.UTC(year, month - 1 - months, Math.min(day, lastDay)));
+  return result.toISOString().slice(0, 10);
+}
+
 /**
- * グラフを描けない件数の場合の案内文を返す。
+ * 横軸にする期間を返す。終了日は今日で、今日より後の記録があればその日まで広げる。
  *
- * @param {{value: number}[]} series グラフ用データ
- * @returns {string | null} グラフを描ける場合は null
+ * @param {{date: string}[]} series 日付昇順のデータ
+ * @param {'1w' | '1m' | '3m' | '6m' | '1y' | 'all'} period 期間
+ * @param {string} today YYYY-MM-DD
+ * @returns {{start: string, end: string}} 全期間の開始日は最初の記録の日
  */
-export function getChartMessage(series) {
-  if (series.length >= MIN_POINTS) return null;
+export function getPeriodRange(series, period, today) {
+  if (!Object.hasOwn(PERIODS, period)) {
+    throw new RangeError(`期間が不正です: ${period}`);
+  }
+  const latest = series.at(-1)?.date;
+  const end = latest > today ? latest : today;
+  const { days, months } = PERIODS[period];
+  if (days) return { start: fromDayNumber(toDayNumber(end) - days), end };
+  if (months) return { start: subtractMonths(end, months), end };
+  return { start: series[0]?.date ?? end, end };
+}
+
+/**
+ * 期間内（開始日と終了日を含む）のデータだけを返す。
+ *
+ * @param {{date: string}[]} series グラフ用データ
+ * @param {{start: string, end: string}} range 期間
+ * @returns {object[]} 期間内のデータ
+ */
+export function filterByRange(series, { start, end }) {
+  return series.filter(({ date }) => date >= start && date <= end);
+}
+
+/**
+ * グラフを描かない場合の案内文を返す。
+ *
+ * @param {{value: number}[]} series 種目の全データ
+ * @param {number} visibleCount 選択した期間内の件数
+ * @returns {string | null} グラフを描く場合は null
+ */
+export function getChartMessage(series, visibleCount) {
+  if (series.length >= MIN_POINTS) {
+    return visibleCount === 0 ? '選択した期間に記録はありません。期間を広げてください。' : null;
+  }
   const current = series.length === 0
     ? '推定1RMの記録はまだありません。'
     : `現在の記録は1件（推定1RM ${series[0].value.toFixed(1)}kg）です。`;
@@ -62,31 +117,42 @@ function buildYTicks(values) {
   return Array.from({ length: count }, (_, i) => Number(((first + i) * step).toFixed(3)));
 }
 
-// 両端を優先し、間の日付は重ならない間隔があり、表示が重複しないものだけ残す
-function pickDateTicks(points) {
-  const first = points[0];
-  const last = points.at(-1);
-  const ticks = [first];
-  for (const point of points.slice(1, -1)) {
-    const previous = ticks.at(-1);
-    if (point.x - previous.x >= MIN_DATE_GAP && last.x - point.x >= MIN_DATE_GAP
-      && point.date !== previous.date && point.date !== last.date) {
-      ticks.push(point);
+// 期間の日数を均等に区切った日付を目盛りにする
+function buildDateTicks(startDay, endDay, toX) {
+  const span = endDay - startDay;
+  // 年をまたぐ場合は YY/MM/DD と長くなるため、目盛りを減らす
+  const multiYear = fromDayNumber(startDay).slice(0, 4) !== fromDayNumber(endDay).slice(0, 4);
+  const intervals = Math.min(span, multiYear ? 2 : 3);
+  return Array.from({ length: intervals + 1 }, (_, i) => {
+    const day = startDay + (intervals === 0 ? 0 : Math.round((span * i) / intervals));
+    const label = fromDayNumber(day).slice(multiYear ? 2 : 5).replaceAll('-', '/');
+    return { x: toX(day), label };
+  });
+}
+
+// 6件以下は新しい点から順に、重ならない数値だけを表示する。7件以上は最新値のみ
+function selectValueLabels(points) {
+  const shown = [points.at(-1)];
+  if (points.length <= MAX_LABELED_POINTS) {
+    for (const point of points.slice(0, -1).reverse()) {
+      const overlaps = shown.some((other) => Math.abs(point.x - other.x) < VALUE_LABEL.width
+        && Math.abs(point.y - other.y) < VALUE_LABEL.height);
+      if (!overlaps) shown.push(point);
     }
   }
-  if (last.date !== ticks.at(-1).date) ticks.push(last);
-  return ticks;
+  return new Set(shown);
 }
 
 /**
- * SVG上の座標と目盛りを計算する。同じ日の点が重ならないよう、横軸は記録順の等間隔にする。
+ * SVG上の座標と目盛りを計算する。横軸は日数に比例させる。
  *
- * @param {{date: string, value: number}[]} series 日付昇順のデータ
+ * @param {{date: string, value: number}[]} series 期間内の日付昇順のデータ
+ * @param {{start: string, end: string}} range 横軸の期間
  * @returns {{points: object[], xTicks: object[], yTicks: object[]} | null}
- *   2件未満の場合は null
+ *   データがない場合は null
  */
-export function calculateChartLayout(series) {
-  if (series.length < MIN_POINTS) return null;
+export function calculateChartLayout(series, range) {
+  if (series.length === 0) return null;
 
   const tickValues = buildYTicks(series.map((item) => item.value));
   const yMin = tickValues[0];
@@ -94,22 +160,21 @@ export function calculateChartLayout(series) {
   const toY = (value) => PLOT_AREA.bottom
     - ((value - yMin) / (yMax - yMin)) * (PLOT_AREA.bottom - PLOT_AREA.top);
 
+  const startDay = toDayNumber(range.start);
+  const endDay = toDayNumber(range.end);
   const startX = PLOT_AREA.left + INSET_X;
-  const stepX = (PLOT_AREA.right - INSET_X - startX) / (series.length - 1);
-  const points = series.map(({ date, value }, i) => ({
-    date,
-    value,
-    x: startX + stepX * i,
-    y: toY(value),
-    showValue: series.length <= MAX_LABELED_POINTS || i === series.length - 1,
-  }));
+  const width = PLOT_AREA.right - INSET_X - startX;
+  // 期間が1日だけの場合は中央に置く
+  const toX = (day) => startX
+    + width * (startDay === endDay ? 0.5 : (day - startDay) / (endDay - startDay));
 
-  // 年をまたぐ場合だけ年を付ける（YY/MM/DD または MM/DD）
-  const labelStart = series[0].date.slice(0, 4) === series.at(-1).date.slice(0, 4) ? 5 : 2;
+  const positions = series.map(({ date, value }) => (
+    { date, value, x: toX(toDayNumber(date)), y: toY(value) }
+  ));
+  const labeled = selectValueLabels(positions);
   return {
-    points,
-    xTicks: pickDateTicks(points)
-      .map(({ x, date }) => ({ x, label: date.slice(labelStart).replaceAll('-', '/') })),
+    points: positions.map((point) => ({ ...point, showValue: labeled.has(point) })),
+    xTicks: buildDateTicks(startDay, endDay, toX),
     yTicks: tickValues.map((value) => ({ value, y: toY(value) })),
   };
 }
@@ -172,12 +237,14 @@ function createChartSvg({ points, xTicks, yTicks }, description) {
  *
  * @param {HTMLElement} container 描画先
  * @param {object[]} logs ワークアウト記録
- * @param {string} liftKey 種目キー
- * @param {string} liftName 種目名
+ * @param {{liftKey: string, liftName: string, period: string, today: string}} options
+ *   表示する種目と期間
  */
-export function renderChart(container, logs, liftKey, liftName) {
+export function renderChart(container, logs, { liftKey, liftName, period, today }) {
   const series = buildChartSeries(logs, liftKey);
-  const message = getChartMessage(series);
+  const range = getPeriodRange(series, period, today);
+  const visible = filterByRange(series, range);
+  const message = getChartMessage(series, visible.length);
   if (message !== null) {
     const paragraph = document.createElement('p');
     paragraph.className = 'chart-message';
@@ -185,8 +252,8 @@ export function renderChart(container, logs, liftKey, liftName) {
     container.replaceChildren(paragraph);
     return;
   }
-  const latest = series.at(-1);
-  const description = `${liftName}の推定1RM推移。${series.length}件、`
-    + `最新は${latest.date}の${latest.value.toFixed(1)}kg`;
-  container.replaceChildren(createChartSvg(calculateChartLayout(series), description));
+  const latest = visible.at(-1);
+  const description = `${liftName}の推定1RM推移（${range.start}から${range.end}）。`
+    + `${visible.length}件、最新は${latest.date}の${latest.value.toFixed(1)}kg`;
+  container.replaceChildren(createChartSvg(calculateChartLayout(visible, range), description));
 }
