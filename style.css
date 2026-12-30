@@ -251,6 +251,21 @@ dialog form {
   gap: 16px;
 }
 
+dialog img {
+  align-self: center;
+}
+
+summary {
+  min-height: var(--tap);
+  align-content: center;
+  color: var(--accent);
+}
+
+details ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
 .tm-row {
   display: grid;
   grid-template-columns: 1fr 120px;

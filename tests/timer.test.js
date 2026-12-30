@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 
 import {
   createAlarmWav,
+  createShortcutUrl,
   formatDuration,
   getRemainingSeconds,
   isValidTimer,
@@ -56,6 +57,18 @@ describe('isValidTimer', () => {
     for (const timer of invalid) {
       assert.equal(isValidTimer(timer, 0), false, JSON.stringify(timer));
     }
+  });
+});
+
+describe('createShortcutUrl', () => {
+  test('日本語のショートカット名と秒数をURLに入れる', () => {
+    const url = createShortcutUrl(90);
+    const params = new URL(url).searchParams;
+
+    assert.ok(url.startsWith('shortcuts://run-shortcut?'));
+    assert.equal(params.get('name'), 'インターバルタイマー');
+    assert.equal(params.get('input'), 'text');
+    assert.equal(params.get('text'), '90');
   });
 });
 

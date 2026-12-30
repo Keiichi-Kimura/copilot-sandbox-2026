@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   availablePlates: Object.freeze([20, 15, 10, 5, 2.5, 1.25]),
   restSeconds: DEFAULT_REST_SECONDS,
   backgroundAlarm: true,
+  useSystemTimer: false,
 });
 
 const toSet = ([percent, reps, isAmrap = false]) => ({ percent, reps, isAmrap });
@@ -305,6 +306,7 @@ const SETTINGS_RULES = {
   // タイマー追加前のデータやバックアップには項目がないため、省略を認める
   restSeconds: (value) => value === undefined || isValidRestSeconds(value),
   backgroundAlarm: (value) => value === undefined || typeof value === 'boolean',
+  useSystemTimer: (value) => value === undefined || typeof value === 'boolean',
 };
 
 const LIFT_RULES = {

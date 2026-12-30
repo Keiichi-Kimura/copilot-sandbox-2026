@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 112">
+  <!-- 終了ポップアップ用の、笑顔のダンベル -->
+  <rect x="28" y="54" width="104" height="14" rx="7" fill="#8e8e93"/>
+  <rect x="8" y="40" width="16" height="42" rx="8" fill="#0060d0"/>
+  <rect x="24" y="28" width="20" height="66" rx="10" fill="#3b8cf0"/>
+  <rect x="116" y="28" width="20" height="66" rx="10" fill="#3b8cf0"/>
+  <rect x="136" y="40" width="16" height="42" rx="8" fill="#0060d0"/>
+  <circle cx="80" cy="61" r="34" fill="#ffe08a"/>
+  <path d="M63 56q5-7 10 0M87 56q5-7 10 0" fill="none" stroke="#3a2a20" stroke-width="4" stroke-linecap="round"/>
+  <path d="M69 68q11 15 22 0z" fill="#d9534f" stroke="#3a2a20" stroke-width="3" stroke-linejoin="round"/>
+  <ellipse cx="57" cy="68" rx="7" ry="4.5" fill="#ff9aa8"/>
+  <ellipse cx="103" cy="68" rx="7" ry="4.5" fill="#ff9aa8"/>
+  <path d="M54 6l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM112 4l2.5 6.5 6.5 2.5-6.5 2.5L112 22l-2.5-6.5L103 13l6.5-2.5z" fill="#ffc533"/>
+</svg>

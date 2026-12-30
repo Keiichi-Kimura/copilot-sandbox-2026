@@ -5,6 +5,7 @@ import {
   MAX_REST_SECONDS,
   MIN_REST_SECONDS,
   createAlarmWav,
+  createShortcutUrl,
   formatDuration,
   getRemainingSeconds,
   parseRestSeconds,
@@ -16,12 +17,20 @@ const LATE_SECONDS = 2;
 
 const $ = (id) => document.getElementById(id);
 
+// navigator.standalone はiOSにだけ存在する
+const isIos = () => 'standalone' in navigator;
+
 // iOSは通知の許可を得られても new Notification() が使えないため、許可を求めない
-// （navigator.standalone はiOSにだけ存在する）
-const canNotify = () => 'Notification' in globalThis && !('standalone' in navigator);
+const canNotify = () => 'Notification' in globalThis && !isIos();
 
 function setAudioSessionType(type) {
   if (navigator.audioSession) navigator.audioSession.type = type;
+}
+
+function openShortcut(seconds) {
+  const link = document.createElement('a');
+  link.href = createShortcutUrl(seconds);
+  link.click();
 }
 
 /**
@@ -43,6 +52,9 @@ export function initRestTimer({ store, getSettings, saveSettings, showToast }) {
 
   const restSeconds = () => getSettings().restSeconds ?? DEFAULT_SETTINGS.restSeconds;
   const backgroundAlarm = () => getSettings().backgroundAlarm ?? DEFAULT_SETTINGS.backgroundAlarm;
+  // インポートで設定が入っても、ショートカットのない環境では使わない
+  const usesSystemTimer = () =>
+    isIos() && (getSettings().useSystemTimer ?? DEFAULT_SETTINGS.useSystemTimer);
 
   function render() {
     const isRunning = timer !== null;
@@ -50,11 +62,17 @@ export function initRestTimer({ store, getSettings, saveSettings, showToast }) {
     $('timer-remaining').textContent = formatDuration(seconds);
     $('timer-toggle').textContent = isRunning ? '停止' : '開始';
     $('timer-seconds').disabled = isRunning;
+    $('timer-method').disabled = isRunning;
     $('timer-alarm').disabled = isRunning;
   }
 
   function renderSettings() {
+    const isSystem = usesSystemTimer();
     $('timer-seconds').value = restSeconds();
+    $('timer-method-field').hidden = !isIos();
+    $('timer-method').value = isSystem ? 'system' : 'app';
+    $('timer-alarm-option').hidden = isSystem;
+    $('timer-shortcut-help').hidden = !isSystem;
     $('timer-alarm').checked = backgroundAlarm();
     render();
   }
@@ -168,23 +186,33 @@ export function initRestTimer({ store, getSettings, saveSettings, showToast }) {
     const seconds = applySeconds();
     if (seconds === null) return;
     timer = { endAt: Date.now() + seconds * 1000, duration: seconds };
-    reserveAlarm(seconds);
+    const isSystem = usesSystemTimer();
+    // 標準タイマーでは、他アプリの音楽を止めないように音を予約しない
+    if (isSystem) stopAlarm();
+    else reserveAlarm(seconds);
     if (canNotify() && Notification.permission === 'default') {
       Notification.requestPermission();
     }
     store.saveTimer(timer);
     run();
+    // アプリが切り替わるため、状態を保存した後に呼ぶ
+    if (isSystem) openShortcut(seconds);
   }
 
   $('timer-toggle').addEventListener('click', () => {
     if (timer) {
       stopAlarm();
       clearRun();
+      if (usesSystemTimer()) showToast('iPhoneのタイマーは時計アプリで停止してください');
     } else {
       start();
     }
   });
   $('timer-seconds').addEventListener('change', applySeconds);
+  $('timer-method').addEventListener('change', (event) => {
+    saveSettings({ useSystemTimer: event.target.value === 'system' });
+    renderSettings();
+  });
   $('timer-alarm').addEventListener('change', (event) => {
     saveSettings({ backgroundAlarm: event.target.checked });
   });

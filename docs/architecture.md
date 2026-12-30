@@ -30,7 +30,7 @@
 
 ### データと状態
 
-- アプリデータ `data` は `version`、`settings`（バー重量・丸め単位・プレート・タイマー秒数・ロック中の終了音）、`cycle`、`lifts`、`logs` からなるオブジェクトです。種目ごとに名前・TM（Training Max）・サイクルの増分を持ちます。初期値は `createInitialData()` を参照してください。
+- アプリデータ `data` は `version`、`settings`（バー重量・丸め単位・プレート・タイマー秒数と通知の設定）、`cycle`、`lifts`、`logs` からなるオブジェクトです。種目ごとに名前・TM（Training Max）・サイクルの増分を持ちます。初期値は `createInitialData()` を参照してください。
 - `ui.js` の `data` は実行中の画面が使う状態です。`selectedLiftKey`、`selectedWeek`、グラフの種目・期間もメモリ上で管理します。
 - `drafts` は種目と週ごとのチェック状態、レップ数、メモ、今回保存した記録を保持します。**チェック状態と未保存の下書きは `logs` に保存されず、再読み込みで消えます。**
 - 永続データは `localStorage` の `w531_tracker_data_v2` にJSON文字列として保存します。サーバーへの送信や端末間の自動同期はありません。
@@ -107,8 +107,9 @@ Week 1〜3ではAMRAPの実績レップ数に0以上の整数が必要です。D
 
 - `ui.js` が `initRestTimer()` を呼んで初期化します。秒数と音の設定は `settings` に保存し、実行中の状態（終了予定時刻と秒数）は別キー `w531_tracker_timer_v1` に保存します。
 - 残り時間は毎回、終了予定時刻との差で求めます。バックグラウンドで更新が止まってもずれず、再読み込み後も再開できます。
-- ブラウザがバックグラウンドのJavaScriptを止めるため、終了音は開始時に `createAlarmWav()` で「秒数分の無音＋ビープ音」を作り、`<audio>` で再生して予約します。設定がONなら `navigator.audioSession.type` を `playback`、OFFなら `ambient` にします（対応ブラウザのみ）。
-- 終了時はポップアップ（`<dialog>`）を表示します。画面が非表示かフォーカス外で許可があれば、ブラウザ通知も出します（iOSでは使いません）。
+- ブラウザがバックグラウンドのJavaScriptを止めるため、終了音は開始時に `createAlarmWav()` で「秒数分の無音＋ビープ音」を作り、`<audio>` で再生して予約します。設定がONなら `navigator.audioSession.type` を `playback`、OFFなら `ambient` にします（対応ブラウザのみ）。`playback` では他アプリの音楽が止まり、終了後も再開しません。
+- iOSで通知方法を「iPhoneの標準タイマー」にした場合は音を予約せず、`createShortcutUrl()` のURLでショートカットを呼び出します。
+- 終了時はアイコン（[rest-done.svg](../icons/rest-done.svg)）付きのポップアップ（`<dialog>`）を表示します。画面が非表示かフォーカス外で許可があれば、ブラウザ通知も出します（iOSでは使いません）。
 - 再読み込みで復元したタイマーは、ユーザー操作がないため終了音を予約できません。ポップアップは表示します。
 
 ## 主要な関数の入力と出力
@@ -167,6 +168,7 @@ DOMや保存領域に依存しない計算・データ操作です。主要な�
 | `isValidRestSeconds(value)` / `parseRestSeconds(text)` | 値 / 入力文字列 → 10〜600の整数かどうか / 秒数または `null`。 |
 | `getRemainingSeconds(endAt, now)` / `formatDuration(seconds)` | 終了予定時刻と現在時刻 / 秒数 → 残り秒数 / `m:ss`。 |
 | `isValidTimer(timer, now)` | 保存値と現在時刻 → 復元できるかどうか。 |
+| `createShortcutUrl(seconds)` | 秒数 → 標準タイマーを開始するショートカットのURL。 |
 | `createAlarmWav(delaySeconds)` | 秒数 → 無音の後にビープ音が鳴るWAVのバイト列。 |
 | `initRestTimer({ store, getSettings, saveSettings, showToast })` | 依存する処理 → `{ renderSettings }`。イベントを登録し、実行中タイマーを再開する。 |
 

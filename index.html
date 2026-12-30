@@ -55,12 +55,28 @@
           <span>秒数（10〜600）</span>
           <input id="timer-seconds" type="number" inputmode="numeric" min="10" max="600" step="1">
         </label>
-        <label class="check">
+        <label id="timer-method-field" class="field" hidden>
+          <span>通知方法</span>
+          <select id="timer-method">
+            <option value="app">アプリ内の音</option>
+            <option value="system">iPhoneの標準タイマー（音楽を止めない）</option>
+          </select>
+        </label>
+        <label id="timer-alarm-option" class="check">
           <input id="timer-alarm" type="checkbox">
           <span>ロック中も音で知らせる
-            <span class="muted">（他アプリの音楽が止まる場合があります）</span>
+            <span class="muted">（他アプリの音楽が止まります）</span>
           </span>
         </label>
+        <details id="timer-shortcut-help" hidden>
+          <summary>初回の設定方法</summary>
+          <ol>
+            <li>「ショートカット」アプリで新しいショートカットを作り、名前を「インターバルタイマー」にする。</li>
+            <li>「タイマーを開始」を追加し、時間の数値に「ショートカットの入力」、単位に「秒」を指定する。</li>
+            <li>「時計」アプリのタイマーで、「タイマー終了時」を「再生停止」以外の音にする。</li>
+          </ol>
+          <p class="muted">開始後は、このアプリに手動で戻ります。「停止」を押してもiPhoneのタイマーは止まりません。</p>
+        </details>
       </div>
 
       <div class="card">
@@ -133,6 +149,7 @@
 
   <dialog id="timer-dialog" aria-labelledby="timer-dialog-title">
     <form method="dialog">
+      <img src="icons/rest-done.svg" alt="" width="160" height="112">
       <h2 id="timer-dialog-title">インターバル終了</h2>
       <p id="timer-dialog-message"></p>
       <button class="primary">OK</button>

@@ -3,6 +3,8 @@
 export const DEFAULT_REST_SECONDS = 120;
 export const MIN_REST_SECONDS = 10;
 export const MAX_REST_SECONDS = 600;
+// 利用者がiPhoneの「ショートカット」アプリに作る名前と一致させる
+export const SHORTCUT_NAME = 'インターバルタイマー';
 
 const SAMPLE_RATE = 8000;
 const WAV_HEADER_BYTES = 44;
@@ -62,6 +64,17 @@ export function isValidTimer(timer, now) {
     && Number.isFinite(timer.endAt)
     // 端末の時計が戻された場合に、設定より長く待たせない
     && timer.endAt <= now + timer.duration * 1000;
+}
+
+/**
+ * iPhoneの標準タイマーを開始するショートカットの呼び出し先を生成する。
+ *
+ * @param {number} seconds ショートカットへ渡す秒数
+ * @returns {string} ショートカットAppのURL
+ */
+export function createShortcutUrl(seconds) {
+  // URLSearchParamsは空白を + にするため、encodeURIComponent を使う
+  return `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}&input=text&text=${seconds}`;
 }
 
 /**

@@ -300,6 +300,7 @@ describe('validateData / parseImportData', () => {
     'タイマー秒数が範囲外': (d) => { d.settings.restSeconds = 601; },
     'タイマー秒数がnull': (d) => { d.settings.restSeconds = null; },
     '終了音の設定が文字列': (d) => { d.settings.backgroundAlarm = 'true'; },
+    '標準タイマーの設定が数値': (d) => { d.settings.useSystemTimer = 1; },
     'liftsが空': (d) => { d.lifts = {}; },
     'TMが文字列': (d) => { d.lifts.bench.tm = '80'; },
     'logsが配列でない': (d) => { d.logs = {}; },
