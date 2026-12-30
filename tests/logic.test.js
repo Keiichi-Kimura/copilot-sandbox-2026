@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 
 import {
   advanceCycle,
+  calculateDailyStats,
   calculatePlates,
   calculateWorkoutSets,
   createLogId,
@@ -331,4 +332,104 @@ describe('validateData / parseImportData', () => {
   test('正しいJSONはデータを返す', () => {
     assert.deepEqual(parseImportData(JSON.stringify(createData())).data, createData());
   });
+});
+
+const createSet = (weight, reps, overrides = {}) =>
+  ({ weight, reps, isWarmup: false, isAmrap: false, ...overrides });
+
+const createWorkoutEntry = (overrides = {}) => ({
+  id: 'log_20261230_0001',
+  date: '2026-12-30',
+  exerciseId: 'bench',
+  mode: 'free',
+  meta531: null,
+  sets: [createSet(60, 5)],
+  note: '',
+  ...overrides,
+});
+
+describe('calculateDailyStats', () => {
+  test('同じ日の5/3/1とフリーを合算し、日付の昇順で返す', () => {
+    const logs = [
+      createWorkoutEntry({ date: '2026-12-31', sets: [createSet(62.5, 3)] }),
+      createWorkoutEntry({ mode: '531', sets: [createSet(70, 8)] }),
+      createWorkoutEntry({ sets: [createSet(80, 1), createSet(60, 10)] }),
+      createWorkoutEntry({ exerciseId: 'squat', sets: [createSet(200, 5)] }),
+    ];
+    assert.deepEqual(calculateDailyStats(logs, 'bench'), [
+      // 推定1RMは70×8、最大挙上量は80、合計は560+80+600
+      { date: '2026-12-30', max1RM: 88.7, maxWeight: 80, totalVolume: 1240 },
+      { date: '2026-12-31', max1RM: 68.8, maxWeight: 62.5, totalVolume: 187.5 },
+    ]);
+  });
+
+  test('アップセットと、重量・回数が0以下のセットを除く', () => {
+    const sets = [
+      createSet(200, 5, { isWarmup: true }),
+      createSet(150, 0),
+      createSet(150, -1),
+      createSet(0, 10),
+      // isWarmup の省略はメインセットとして扱う
+      { weight: 50, reps: 2 },
+    ];
+    assert.deepEqual(calculateDailyStats([createWorkoutEntry({ sets })], 'bench'), [
+      { date: '2026-12-30', max1RM: 53.3, maxWeight: 50, totalVolume: 100 },
+    ]);
+  });
+
+  test('対象セットがない日や記録がない種目は含めない', () => {
+    const logs = [
+      createWorkoutEntry({ sets: [] }),
+      createWorkoutEntry({ sets: [createSet(40, 5, { isWarmup: true })] }),
+    ];
+    assert.deepEqual(calculateDailyStats(logs, 'bench'), []);
+    assert.deepEqual(calculateDailyStats([], 'bench'), []);
+  });
+});
+
+describe('validateData (schemaVersion 2)', () => {
+  const createUnifiedData = () => ({
+    ...createData(),
+    schemaVersion: 2,
+    exercises: [
+      { id: 'bench', name: 'ベンチプレス', bodyPart: '胸', is531Target: true },
+      { id: 'custom-001', name: 'カール', bodyPart: '腕', is531Target: false, archived: true },
+    ],
+    workoutLogs: [
+      createWorkoutEntry({ mode: '531', meta531: { cycle: 1, week: 1, tm: 80 } }),
+      createWorkoutEntry({ exerciseId: 'custom-001', meta531: undefined }),
+    ],
+  });
+
+  test('5/3/1とフリーの記録、アーカイブ済み種目の記録を受け付ける', () => {
+    assert.deepEqual(validateData(createUnifiedData()), { valid: true, errors: [] });
+  });
+
+  const invalidCases = {
+    'schemaVersionがない': (d) => { delete d.schemaVersion; },
+    '未対応のschemaVersion': (d) => { d.schemaVersion = 3; },
+    'exercisesがない': (d) => { delete d.exercises; },
+    'workoutLogsがない': (d) => { delete d.workoutLogs; },
+    '種目がnull': (d) => { d.exercises.push(null); },
+    '種目IDの重複': (d) => { d.exercises.push({ ...d.exercises[0] }); },
+    '未知の部位': (d) => { d.exercises[0].bodyPart = '首'; },
+    '記録がnull': (d) => { d.workoutLogs.push(null); },
+    '未知の種目': (d) => { d.workoutLogs[0].exerciseId = 'curl'; },
+    '未知のmode': (d) => { d.workoutLogs[0].mode = '5x5'; },
+    '5/3/1にmeta531がない': (d) => { d.workoutLogs[0].meta531 = null; },
+    'フリーにmeta531がある': (d) => { d.workoutLogs[1].meta531 = { cycle: 1, week: 1, tm: 80 }; },
+    'setsが配列でない': (d) => { d.workoutLogs[0].sets = {}; },
+    'セットの重量が文字列': (d) => { d.workoutLogs[0].sets[0].weight = '60'; },
+    'セットの回数が負数': (d) => { d.workoutLogs[0].sets[0].reps = -1; },
+  };
+
+  for (const [name, corrupt] of Object.entries(invalidCases)) {
+    test(`拒否する: ${name}`, () => {
+      const data = createUnifiedData();
+      corrupt(data);
+      const result = parseImportData(JSON.stringify(data));
+      assert.equal(result.valid, false);
+      assert.ok(result.errors.length > 0);
+    });
+  }
 });

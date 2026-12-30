@@ -30,7 +30,8 @@
 
 ### データと状態
 
-- アプリデータ `data` は `version`、`settings`（バー重量・丸め単位・プレート・タイマー秒数と通知の設定）、`cycle`、`lifts`、`logs` からなるオブジェクトです。種目ごとに名前・TM（Training Max）・サイクルの増分を持ちます。初期値は `createInitialData()` を参照してください。
+- アプリデータ `data` は `version`、`settings`（バー重量・丸め単位・プレート・タイマー秒数と通知の設定）、`cycle`、`lifts`、`logs` と、`schemaVersion: 2` で追加した `exercises`（種目マスター）、`workoutLogs`（統一ログ）からなるオブジェクトです。`lifts` は5/3/1種目ごとの名前・TM（Training Max）・サイクルの増分を持ちます。初期値は `createInitialData()` を参照してください。
+- 5/3/1の記録は `logs` が正です。`workoutLogs` の `mode: "531"` は、読み込み・保存・入出力のたびに `migrateData()` が `logs` から作り直します（`mode: "free"` は保持します）。画面のメモリ上では、次の読み込みまで `workoutLogs` が `logs` より古い場合があります。`logs` はメインセットを持たないため、当時のTMと週から予定の重量・回数を復元します。
 - `ui.js` の `data` は実行中の画面が使う状態です。`selectedLiftKey`、`selectedWeek`、グラフの種目・期間もメモリ上で管理します。
 - `drafts` は種目と週ごとのチェック状態、レップ数、メモ、今回保存した記録を保持します。**チェック状態と未保存の下書きは `logs` に保存されず、再読み込みで消えます。**
 - 永続データは `localStorage` の `w531_tracker_data_v2` にJSON文字列として保存します。サーバーへの送信や端末間の自動同期はありません。
@@ -135,7 +136,8 @@ DOMや保存領域に依存しない計算・データ操作です。主要な�
 | `upsertLog(data, log)` | データ・記録 → 同じIDを置換、または新規追加したデータ。 |
 | `removeLog(data, log)` | データ・その `logs` に含まれる記録オブジェクト → その記録を除いたデータ。同一IDの別記録は残す。 |
 | `generateSummary(log, liftName, settings?)` | 記録・種目名・設定 → SNS用の改行区切りテキスト。 |
-| `validateData(data)` | 任意の値 → `{ valid, errors }`。バージョン、設定、種目、記録などを検証する。 |
+| `calculateDailyStats(workoutLogs, exerciseId)` | 統一ログ・種目ID → 日付昇順の `{ date, max1RM, maxWeight, totalVolume }` 配列。アップセットと重量・回数が0以下のセットは除き、同じ日は合算する。 |
+| `validateData(data)` | 任意の値 → `{ valid, errors }`。バージョン、設定、種目、記録などを検証する。`schemaVersion` 導入前の形式も受け付ける。 |
 | `parseImportData(text)` | JSON文字列 → `{ valid, errors, data }`。構文または検証エラー時の `data` は `null`。 |
 
 ### [storage.js](../src/storage.js)
@@ -143,6 +145,9 @@ DOMや保存領域に依存しない計算・データ操作です。主要な�
 | 関数 | 入力 → 出力 |
 | --- | --- |
 | `createInitialData()` | なし → 呼び出しごとに独立した初期データ。 |
+| `migrateData(data)` | 検証済みデータ → `schemaVersion: 2` のデータ。何度適用しても同じ結果になる。 |
+| `addExercise(data, { name, bodyPart })` | データ・種目名・部位 → ユーザー種目を追加したデータ。 |
+| `archiveExercise(data, exerciseId)` | データ・種目ID → ユーザー種目を `archived: true` にしたデータ。5/3/1種目は例外。 |
 | `exportData(data)` | データ → `{ ok, errors, text }`。検証成功時は整形済みJSON、不正時は `text: null`。 |
 | `createStorage(storage?)` | `getItem` / `setItem` を持つ保存先（省略時はブラウザの `localStorage`） → `load`、`save`、`importData`、`loadTimer`、`saveTimer` を持つオブジェクト。テストではモックを渡せる。 |
 | `store.loadTimer(now?)` / `store.saveTimer(timer)` | 現在時刻 → 実行中タイマーまたは `null` / タイマーまたは `null` → `void`。 |

@@ -3,6 +3,10 @@
 import { DEFAULT_REST_SECONDS, isValidRestSeconds } from './timer.js';
 
 export const DATA_VERSION = 2;
+// 種目マスターと統一ログを持つ形式。version は旧UIやバックアップとの互換のため別に保つ
+export const SCHEMA_VERSION = 2;
+export const BODY_PARTS = Object.freeze(['胸', '背中', '脚', '肩', '腕', '体幹', 'その他']);
+const WORKOUT_MODES = Object.freeze(['531', 'free']);
 
 export const DEFAULT_SETTINGS = Object.freeze({
   barWeight: 20,
@@ -290,6 +294,33 @@ export function generateSummary(log, liftName, settings = DEFAULT_SETTINGS) {
   return lines.join('\n');
 }
 
+/**
+ * 指定した種目の指標を日付ごとに算出する。
+ * アップセットと、重量・レップ数が0以下のセットは除き、同じ日の記録は合算する。
+ *
+ * @param {{date: string, exerciseId: string,
+ *   sets: {weight: number, reps: number, isWarmup?: boolean}[]}[]} workoutLogs 統一ログ
+ * @param {string} exerciseId 種目ID
+ * @returns {{date: string, max1RM: number, maxWeight: number, totalVolume: number}[]}
+ *   日付の昇順。対象セットがない日は含まない
+ */
+export function calculateDailyStats(workoutLogs, exerciseId) {
+  const days = new Map();
+  for (const log of workoutLogs) {
+    if (log.exerciseId !== exerciseId) continue;
+    for (const { weight, reps, isWarmup } of log.sets) {
+      if (isWarmup === true || !isPositive(weight) || !isPositiveInteger(reps)) continue;
+      const day = days.get(log.date)
+        ?? { date: log.date, max1RM: 0, maxWeight: 0, totalVolume: 0 };
+      day.max1RM = Math.max(day.max1RM, estimate1RM(weight, reps));
+      day.maxWeight = Math.max(day.maxWeight, weight);
+      day.totalVolume = trimFloat(day.totalVolume + weight * reps);
+      days.set(log.date, day);
+    }
+  }
+  return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 function isDateString(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -348,8 +379,83 @@ function checkFields(target, rules, path, errors, isNullable = () => false) {
   }
 }
 
+const isOptionalBoolean = (value) => value === undefined || typeof value === 'boolean';
+
+const EXERCISE_RULES = {
+  id: isNonEmptyString,
+  name: isNonEmptyString,
+  bodyPart: (value) => BODY_PARTS.includes(value),
+  is531Target: (value) => typeof value === 'boolean',
+  archived: isOptionalBoolean,
+};
+
+const WORKOUT_LOG_RULES = {
+  id: isNonEmptyString,
+  date: isDateString,
+  exerciseId: isNonEmptyString,
+  mode: (value) => WORKOUT_MODES.includes(value),
+  sets: Array.isArray,
+  note: (value) => typeof value === 'string',
+};
+
+const META_531_RULES = {
+  cycle: LOG_RULES.cycle,
+  week: LOG_RULES.week,
+  tm: isNonNegative,
+};
+
+const SET_RULES = {
+  weight: isNonNegative,
+  reps: isNonNegativeInteger,
+  isWarmup: isOptionalBoolean,
+  isAmrap: isOptionalBoolean,
+};
+
+function checkUnifiedSchema(data, errors) {
+  if (data.schemaVersion !== SCHEMA_VERSION) {
+    errors.push(`schemaVersion は ${SCHEMA_VERSION} である必要があります`);
+  }
+
+  const exerciseIds = new Set();
+  if (Array.isArray(data.exercises)) {
+    data.exercises.forEach((exercise, index) => {
+      const path = `exercises[${index}]`;
+      checkFields(exercise, EXERCISE_RULES, path, errors);
+      if (exerciseIds.has(exercise?.id)) {
+        errors.push(`${path}.id が重複しています`);
+      }
+      exerciseIds.add(exercise?.id);
+    });
+  } else {
+    errors.push('exercises が配列ではありません');
+  }
+
+  if (!Array.isArray(data.workoutLogs)) {
+    errors.push('workoutLogs が配列ではありません');
+    return;
+  }
+  data.workoutLogs.forEach((log, index) => {
+    const path = `workoutLogs[${index}]`;
+    checkFields(log, WORKOUT_LOG_RULES, path, errors);
+    if (!isPlainObject(log)) return;
+
+    if (isNonEmptyString(log.exerciseId) && !exerciseIds.has(log.exerciseId)) {
+      errors.push(`${path}.exerciseId に対応する種目がありません`);
+    }
+    if (log.mode === '531') {
+      checkFields(log.meta531, META_531_RULES, `${path}.meta531`, errors);
+    } else if (log.meta531 != null) {
+      errors.push(`${path}.meta531 が不正です`);
+    }
+    if (Array.isArray(log.sets)) {
+      log.sets.forEach((set, i) => checkFields(set, SET_RULES, `${path}.sets[${i}]`, errors));
+    }
+  });
+}
+
 /**
  * アプリデータがスキーマに沿っているか検証する。
+ * schemaVersion 導入前の形式（schemaVersion・exercises・workoutLogs がすべてない）も受け付ける。
  *
  * @param {unknown} data 検証対象
  * @returns {{valid: boolean, errors: string[]}} 検証結果
@@ -388,6 +494,12 @@ export function validateData(data) {
     });
   } else {
     errors.push('logs が配列ではありません');
+  }
+
+  const isLegacy = ['schemaVersion', 'exercises', 'workoutLogs']
+    .every((key) => data[key] === undefined);
+  if (!isLegacy) {
+    checkUnifiedSchema(data, errors);
   }
 
   return { valid: errors.length === 0, errors };

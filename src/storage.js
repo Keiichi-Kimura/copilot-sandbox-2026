@@ -1,6 +1,14 @@
 // データの保存・読込・入出力。テストでモックを差し込めるよう、Storageは引数で受け取る。
 
-import { DATA_VERSION, DEFAULT_SETTINGS, parseImportData, validateData } from './logic.js';
+import {
+  BODY_PARTS,
+  DATA_VERSION,
+  DEFAULT_SETTINGS,
+  SCHEMA_VERSION,
+  calculateWorkoutSets,
+  parseImportData,
+  validateData,
+} from './logic.js';
 import { isValidTimer } from './timer.js';
 
 export const STORAGE_KEY = 'w531_tracker_data_v2';
@@ -17,13 +25,21 @@ const INITIAL_LIFTS = {
   incline: { name: 'インクラインベンチプレス', tm: 65, increment: 2.5 },
 };
 
+const BUILTIN_BODY_PARTS = {
+  bench: '胸',
+  squat: '脚',
+  deadlift: '背中',
+  ohp: '肩',
+  incline: '胸',
+};
+
 /**
  * 初回起動時のアプリデータを生成する。
  *
  * @returns {object} 呼び出しごとに独立した初期データ
  */
 export function createInitialData() {
-  return {
+  return migrateData({
     version: DATA_VERSION,
     settings: {
       ...DEFAULT_SETTINGS,
@@ -32,6 +48,101 @@ export function createInitialData() {
     cycle: 1,
     lifts: structuredClone(INITIAL_LIFTS),
     logs: [],
+  });
+}
+
+// 旧形式の記録はメインセットを保存していないため、当時のTMと週から予定の重量・回数を復元する
+function toWorkoutLog(log, settings) {
+  const { main } = calculateWorkoutSets(log.tmAtTime, log.week, settings);
+  return {
+    id: log.id,
+    date: log.date,
+    exerciseId: log.liftKey,
+    mode: '531',
+    meta531: { cycle: log.cycle, week: log.week, tm: log.tmAtTime },
+    sets: main.map(({ weight, reps, isAmrap }) => ({
+      weight: isAmrap ? log.amrapWeight : weight,
+      reps: isAmrap ? log.amrapReps : reps,
+      isWarmup: false,
+      isAmrap,
+    })),
+    note: log.memo,
+  };
+}
+
+/**
+ * 種目マスターと統一ログを補った新しいデータを返す。何度適用しても結果は変わらない。
+ *
+ * 5/3/1の記録は logs を正とし、workoutLogs の mode "531" は毎回 logs から作り直す。
+ * そのため logs で追加・更新・削除した内容がそのまま反映される。mode "free" は保持する。
+ *
+ * @param {object} data validateData を通過したアプリデータ
+ * @returns {object} schemaVersion 2 のデータ。lifts と logs は変更しない
+ */
+export function migrateData(data) {
+  const exercises = data.exercises ?? [];
+  const knownIds = new Set(exercises.map((exercise) => exercise.id));
+  const missing = Object.entries({ ...INITIAL_LIFTS, ...data.lifts })
+    .filter(([id]) => !knownIds.has(id))
+    .map(([id, lift]) => ({
+      id,
+      name: lift.name,
+      bodyPart: Object.hasOwn(BUILTIN_BODY_PARTS, id) ? BUILTIN_BODY_PARTS[id] : 'その他',
+      is531Target: true,
+    }));
+  const freeLogs = (data.workoutLogs ?? []).filter((log) => log.mode === 'free');
+
+  return {
+    ...data,
+    schemaVersion: SCHEMA_VERSION,
+    exercises: [...exercises, ...missing],
+    workoutLogs: [...data.logs.map((log) => toWorkoutLog(log, data.settings)), ...freeLogs],
+  };
+}
+
+/**
+ * ユーザー種目を追加した新しいデータを返す。
+ *
+ * @param {object} data schemaVersion 2 のアプリデータ
+ * @param {{name: string, bodyPart: string}} input 種目名（前後の空白は除く）と部位
+ * @returns {object} 更新後のデータ。追加した種目は exercises の末尾
+ */
+export function addExercise(data, { name, bodyPart }) {
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  if (trimmed === '') {
+    throw new RangeError('種目名を入力してください');
+  }
+  if (!BODY_PARTS.includes(bodyPart)) {
+    throw new RangeError(`部位が不正です: ${bodyPart}`);
+  }
+
+  // 種目は論理削除で残るため、最大の連番の次にすれば過去のIDと重ならない
+  const numbers = data.exercises
+    .map(({ id }) => Number(/^custom-(\d+)$/.exec(id)?.[1] ?? 0));
+  const id = `custom-${String(Math.max(0, ...numbers) + 1).padStart(3, '0')}`;
+  const exercise = { id, name: trimmed, bodyPart, is531Target: false };
+  return { ...data, exercises: [...data.exercises, exercise] };
+}
+
+/**
+ * ユーザー種目を論理削除した新しいデータを返す。過去の記録は残る。
+ *
+ * @param {object} data schemaVersion 2 のアプリデータ
+ * @param {string} exerciseId 種目ID
+ * @returns {object} 更新後のデータ
+ */
+export function archiveExercise(data, exerciseId) {
+  const target = data.exercises.find((exercise) => exercise.id === exerciseId);
+  if (!target) {
+    throw new RangeError(`種目がありません: ${exerciseId}`);
+  }
+  if (target.is531Target) {
+    throw new RangeError(`5/3/1の種目は削除できません: ${target.name}`);
+  }
+  return {
+    ...data,
+    exercises: data.exercises.map((exercise) =>
+      (exercise === target ? { ...exercise, archived: true } : exercise)),
   };
 }
 
@@ -45,7 +156,8 @@ export function createInitialData() {
 export function exportData(data) {
   // インポートできないバックアップが作られるのを防ぐ
   const { valid, errors } = validateData(data);
-  return { ok: valid, errors, text: valid ? JSON.stringify(data, null, 2) : null };
+  // UIが logs を更新した直後は workoutLogs が古いため、出力前にそろえる
+  return { ok: valid, errors, text: valid ? JSON.stringify(migrateData(data), null, 2) : null };
 }
 
 // ブラウザの設定によっては、localStorageを参照するだけで例外になる
@@ -76,7 +188,8 @@ export function createStorage(storage = getBrowserStorage()) {
   }
 
   /**
-   * 保存データを読み込む。読み込めない場合は初期データを返す（保存はしない）。
+   * 保存データを読み込む。旧形式は変換して返し、読み込めない場合は初期データを返す。
+   * どちらの場合も保存はしない。
    *
    * @returns {{data: object, status: 'ok' | 'empty' | 'corrupted' | 'unavailable',
    *   errors: string[]}} 読み込み結果
@@ -97,11 +210,11 @@ export function createStorage(storage = getBrowserStorage()) {
       backupCorrupted(raw);
       return fallback('corrupted', errors);
     }
-    return { data, status: 'ok', errors };
+    return { data: migrateData(data), status: 'ok', errors };
   }
 
   /**
-   * 検証に通ったデータだけを保存する。
+   * 検証に通ったデータだけを、workoutLogs を logs にそろえて保存する。
    *
    * @param {object} data アプリデータ
    * @returns {{ok: boolean, errors: string[]}} 保存結果
@@ -112,7 +225,7 @@ export function createStorage(storage = getBrowserStorage()) {
       return { ok: false, errors };
     }
     try {
-      storage.setItem(STORAGE_KEY, JSON.stringify(data));
+      storage.setItem(STORAGE_KEY, JSON.stringify(migrateData(data)));
     } catch {
       return { ok: false, errors: ['保存に失敗しました（容量不足またはブラウザの制限）'] };
     }
@@ -130,8 +243,9 @@ export function createStorage(storage = getBrowserStorage()) {
     if (!valid) {
       return { ok: false, errors, data: null };
     }
-    const result = save(data);
-    return { ...result, data: result.ok ? data : null };
+    const migrated = migrateData(data);
+    const result = save(migrated);
+    return { ...result, data: result.ok ? migrated : null };
   }
 
   /**
