@@ -1,8 +1,11 @@
 // データの保存・読込・入出力。テストでモックを差し込めるよう、Storageは引数で受け取る。
 
 import { DATA_VERSION, DEFAULT_SETTINGS, parseImportData, validateData } from './logic.js';
+import { isValidTimer } from './timer.js';
 
 export const STORAGE_KEY = 'w531_tracker_data_v2';
+// 実行中のタイマーは端末の一時状態のため、バックアップ対象のデータと分ける
+export const TIMER_KEY = 'w531_tracker_timer_v1';
 // 破損したデータは次の保存で上書きされるため、復旧できるように退避する
 export const CORRUPTED_BACKUP_KEY = `${STORAGE_KEY}_corrupted`;
 
@@ -58,7 +61,8 @@ function getBrowserStorage() {
  * アプリデータの読み書きを行うオブジェクトを生成する。どの操作も例外を投げない。
  *
  * @param {Pick<Storage, 'getItem' | 'setItem'> | null} [storage] 保存先
- * @returns {{load: Function, save: Function, importData: Function}} 操作一式
+ * @returns {{load: Function, save: Function, importData: Function,
+ *   loadTimer: Function, saveTimer: Function}} 操作一式
  */
 export function createStorage(storage = getBrowserStorage()) {
   const fallback = (status, errors = []) => ({ data: createInitialData(), status, errors });
@@ -130,5 +134,33 @@ export function createStorage(storage = getBrowserStorage()) {
     return { ...result, data: result.ok ? data : null };
   }
 
-  return { load, save, importData };
+  /**
+   * 実行中のタイマーを読み込む。
+   *
+   * @param {number} [now] 現在時刻（ミリ秒）
+   * @returns {{endAt: number, duration: number} | null} 未保存・不正な場合は null
+   */
+  function loadTimer(now = Date.now()) {
+    try {
+      const timer = JSON.parse(storage.getItem(TIMER_KEY));
+      return isValidTimer(timer, now) ? timer : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 実行中のタイマーを保存する。
+   *
+   * @param {{endAt: number, duration: number} | null} timer 停止・終了時は null
+   */
+  function saveTimer(timer) {
+    try {
+      storage.setItem(TIMER_KEY, JSON.stringify(timer));
+    } catch {
+      // 保存できなくてもタイマーは動く。再読み込み後に復元できないだけ
+    }
+  }
+
+  return { load, save, importData, loadTimer, saveTimer };
 }

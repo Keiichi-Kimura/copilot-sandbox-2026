@@ -17,6 +17,7 @@ import {
 } from './logic.js';
 import { renderChart } from './chart.js';
 import { CORRUPTED_BACKUP_KEY, createStorage, exportData } from './storage.js';
+import { initRestTimer } from './timerUi.js';
 
 const TOAST_DURATION_MS = 3000;
 const MAX_SHOWN_ERRORS = 5;
@@ -396,6 +397,7 @@ function renderAll() {
   renderWorkout();
   renderTmList();
   renderHistory();
+  restTimer.renderSettings();
 }
 
 function selectTab(selected) {
@@ -452,6 +454,15 @@ function bindEvents() {
   });
 }
 
+const restTimer = initRestTimer({
+  store,
+  getSettings: () => data.settings,
+  saveSettings: (patch) => commit(
+    { ...data, settings: { ...data.settings, ...patch } },
+    'タイマー設定を保存しました',
+  ),
+  showToast,
+});
 bindEvents();
 renderAll();
 

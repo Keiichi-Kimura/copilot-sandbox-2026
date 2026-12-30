@@ -201,6 +201,56 @@ button:disabled {
   font-weight: 700;
 }
 
+.timer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.timer-remaining {
+  font-size: 40px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-row button {
+  min-width: 120px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--tap);
+}
+
+.check input {
+  flex: none;
+  width: 28px;
+  min-height: 28px;
+  accent-color: var(--accent);
+}
+
+dialog {
+  width: min(320px, calc(100% - 32px));
+  padding: 20px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--text);
+  text-align: center;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .tm-row {
   display: grid;
   grid-template-columns: 1fr 120px;

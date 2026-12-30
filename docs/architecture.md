@@ -1,6 +1,6 @@
 # 5/3/1 トレーニング管理アプリの仕組み
 
-このアプリは、ブラウザだけで動くトレーニング管理アプリです。画面操作は `ui.js`、計算とデータ検証は `logic.js`、保存は `storage.js`、グラフは `chart.js` に分かれています。要件は [spec.md](./spec.md) を参照してください。
+このアプリは、ブラウザだけで動くトレーニング管理アプリです。画面操作は `ui.js`、計算とデータ検証は `logic.js`、保存は `storage.js`、グラフは `chart.js`、インターバルタイマーは `timer.js`（計算）と `timerUi.js`（画面・通知）に分かれています。要件は [spec.md](./spec.md) を参照してください。
 
 ## ファイル構成
 
@@ -11,7 +11,10 @@
 | [src/logic.js](../src/logic.js) | セット重量・プレート・推定1RMの計算、記録の作成・更新、データ検証を行う。 |
 | [src/storage.js](../src/storage.js) | 初期データの生成、保存データの読み書き、JSONの入出力を行う。 |
 | [src/chart.js](../src/chart.js) | 記録をグラフ用に整形し、座標とSVGを作成する。 |
+| [src/timer.js](../src/timer.js) | タイマーの入力検証、残り時間、表示形式、終了音データの生成を行う。 |
+| [src/timerUi.js](../src/timerUi.js) | タイマーの画面操作、通知、音声再生、Wake Lockを制御する。 |
 | [src/ui.js](../src/ui.js) | 他のモジュールをつなぎ、画面の描画、入力、ボタン操作を制御する。 |
+| [tests/timer.test.js](../tests/timer.test.js) | タイマーの入力範囲、残り時間、復元判定、終了音データをテストする。 |
 | [tests/logic.test.js](../tests/logic.test.js) | 計算、記録操作、入力・スキーマ検証などをテストする。 |
 | [tests/storage.test.js](../tests/storage.test.js) | モックの保存領域を使い、読み書き、破損時の処理、JSON入出力をテストする。 |
 | [tests/chart.test.js](../tests/chart.test.js) | グラフのデータ抽出、期間、メッセージ、座標計算をテストする。 |
@@ -27,7 +30,7 @@
 
 ### データと状態
 
-- アプリデータ `data` は `version`、`settings`（バー重量・丸め単位・プレート）、`cycle`、`lifts`、`logs` からなるオブジェクトです。種目ごとに名前・TM（Training Max）・サイクルの増分を持ちます。初期値は `createInitialData()` を参照してください。
+- アプリデータ `data` は `version`、`settings`（バー重量・丸め単位・プレート・タイマー秒数・ロック中の終了音）、`cycle`、`lifts`、`logs` からなるオブジェクトです。種目ごとに名前・TM（Training Max）・サイクルの増分を持ちます。初期値は `createInitialData()` を参照してください。
 - `ui.js` の `data` は実行中の画面が使う状態です。`selectedLiftKey`、`selectedWeek`、グラフの種目・期間もメモリ上で管理します。
 - `drafts` は種目と週ごとのチェック状態、レップ数、メモ、今回保存した記録を保持します。**チェック状態と未保存の下書きは `logs` に保存されず、再読み込みで消えます。**
 - 永続データは `localStorage` の `w531_tracker_data_v2` にJSON文字列として保存します。サーバーへの送信や端末間の自動同期はありません。
@@ -100,6 +103,14 @@ Week 1〜3ではAMRAPの実績レップ数に0以上の整数が必要です。D
 - 終了日は通常今日ですが、未来の記録があればその日です。横軸は日数に比例し、6点以下は重ならない数値を表示、7点以上は最新値だけを表示します。
 - `downloadBackup()` は現在のメモリ上のデータを `exportData()` で検証してJSONにし、ダウンロードします。`importBackup()` はファイルを読み、`parseImportData()` で検証し、上書き確認後に `store.importData()` で保存します。不正なファイルや保存失敗時は既存データを変更せずエラーを表示します。
 
+### インターバルタイマー
+
+- `ui.js` が `initRestTimer()` を呼んで初期化します。秒数と音の設定は `settings` に保存し、実行中の状態（終了予定時刻と秒数）は別キー `w531_tracker_timer_v1` に保存します。
+- 残り時間は毎回、終了予定時刻との差で求めます。バックグラウンドで更新が止まってもずれず、再読み込み後も再開できます。
+- ブラウザがバックグラウンドのJavaScriptを止めるため、終了音は開始時に `createAlarmWav()` で「秒数分の無音＋ビープ音」を作り、`<audio>` で再生して予約します。設定がONなら `navigator.audioSession.type` を `playback`、OFFなら `ambient` にします（対応ブラウザのみ）。
+- 終了時はポップアップ（`<dialog>`）を表示します。画面が非表示かフォーカス外で許可があれば、ブラウザ通知も出します（iOSでは使いません）。
+- 再読み込みで復元したタイマーは、ユーザー操作がないため終了音を予約できません。ポップアップは表示します。
+
 ## 主要な関数の入力と出力
 
 以下の `data` はアプリデータ、`log` は1件の記録、`settings` は重量設定です。`void` は戻り値を利用しない処理を表します。UI内の関数はモジュール外に公開されていません。
@@ -132,7 +143,8 @@ DOMや保存領域に依存しない計算・データ操作です。主要な�
 | --- | --- |
 | `createInitialData()` | なし → 呼び出しごとに独立した初期データ。 |
 | `exportData(data)` | データ → `{ ok, errors, text }`。検証成功時は整形済みJSON、不正時は `text: null`。 |
-| `createStorage(storage?)` | `getItem` / `setItem` を持つ保存先（省略時はブラウザの `localStorage`） → `load`、`save`、`importData` を持つオブジェクト。テストではモックを渡せる。 |
+| `createStorage(storage?)` | `getItem` / `setItem` を持つ保存先（省略時はブラウザの `localStorage`） → `load`、`save`、`importData`、`loadTimer`、`saveTimer` を持つオブジェクト。テストではモックを渡せる。 |
+| `store.loadTimer(now?)` / `store.saveTimer(timer)` | 現在時刻 → 実行中タイマーまたは `null` / タイマーまたは `null` → `void`。 |
 | `store.load()` | なし → `{ data, status, errors }`。状態は `ok`、`empty`、`corrupted`、`unavailable` のいずれか。 |
 | `store.save(data)` | データ → `{ ok, errors }`。検証後にJSONとして保存する。 |
 | `store.importData(text)` | JSON文字列 → `{ ok, errors, data }`。検証と保存の両方に成功した場合のみ `data` を返す。 |
@@ -147,6 +159,16 @@ DOMや保存領域に依存しない計算・データ操作です。主要な�
 | `getChartMessage(series, visibleCount)` | 種目の全データ・期間内件数 → 案内文、または描画可能なら `null`。 |
 | `calculateChartLayout(series, range)` | 期間内データ・期間 → 点と横軸・縦軸の目盛り座標、空なら `null`。 |
 | `renderChart(container, logs, options)` | 描画先・記録・種目名・種目キー・期間・今日 → `void`。案内文またはSVGを描画する。 |
+
+### [timer.js](../src/timer.js) / [timerUi.js](../src/timerUi.js)
+
+| 関数 | 入力 → 出力 |
+| --- | --- |
+| `isValidRestSeconds(value)` / `parseRestSeconds(text)` | 値 / 入力文字列 → 10〜600の整数かどうか / 秒数または `null`。 |
+| `getRemainingSeconds(endAt, now)` / `formatDuration(seconds)` | 終了予定時刻と現在時刻 / 秒数 → 残り秒数 / `m:ss`。 |
+| `isValidTimer(timer, now)` | 保存値と現在時刻 → 復元できるかどうか。 |
+| `createAlarmWav(delaySeconds)` | 秒数 → 無音の後にビープ音が鳴るWAVのバイト列。 |
+| `initRestTimer({ store, getSettings, saveSettings, showToast })` | 依存する処理 → `{ renderSettings }`。イベントを登録し、実行中タイマーを再開する。 |
 
 ### [ui.js](../src/ui.js)
 

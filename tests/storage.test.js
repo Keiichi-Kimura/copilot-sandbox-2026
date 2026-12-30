@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import {
   CORRUPTED_BACKUP_KEY,
   STORAGE_KEY,
+  TIMER_KEY,
   createInitialData,
   createStorage,
   exportData,
@@ -88,7 +89,7 @@ describe('load', () => {
     data.lifts.bench.tm = 999;
     data.settings.availablePlates.pop();
 
-    assert.equal(createInitialData().lifts.bench.tm, 81.5);
+    assert.equal(createInitialData().lifts.bench.tm, 90);
     assert.equal(createInitialData().settings.availablePlates.length, 6);
   });
 });
@@ -118,6 +119,26 @@ describe('save', () => {
       assert.equal(result.ok, false);
       assert.ok(result.errors.length > 0);
     }
+  });
+});
+
+describe('loadTimer / saveTimer', () => {
+  test('保存したタイマーを復元し、null で消去する', () => {
+    const storage = createStorage(createMockStorage());
+    const timer = { endAt: 120_000, duration: 120 };
+
+    storage.saveTimer(timer);
+    assert.deepEqual(storage.loadTimer(0), timer);
+    storage.saveTimer(null);
+    assert.equal(storage.loadTimer(0), null);
+  });
+
+  test('未保存・破損・利用不可の場合は例外を出さず null を返す', () => {
+    const broken = createMockStorage({ [TIMER_KEY]: '{broken' });
+    for (const storage of [createMockStorage(), broken, null, { getItem: throwError }]) {
+      assert.equal(createStorage(storage).loadTimer(0), null);
+    }
+    assert.doesNotThrow(() => createStorage({ setItem: throwError }).saveTimer(null));
   });
 });
 

@@ -46,6 +46,24 @@
       </div>
 
       <div class="card">
+        <h2>インターバルタイマー</h2>
+        <div class="timer-row">
+          <output id="timer-remaining" class="timer-remaining" aria-label="残り時間"></output>
+          <button id="timer-toggle" type="button" class="primary"></button>
+        </div>
+        <label class="field">
+          <span>秒数（10〜600）</span>
+          <input id="timer-seconds" type="number" inputmode="numeric" min="10" max="600" step="1">
+        </label>
+        <label class="check">
+          <input id="timer-alarm" type="checkbox">
+          <span>ロック中も音で知らせる
+            <span class="muted">（他アプリの音楽が止まる場合があります）</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="card">
         <div id="amrap-area">
           <label class="field">
             <span>AMRAP 実績レップ数</span>
@@ -112,6 +130,14 @@
   </main>
 
   <p id="toast" class="toast" role="status" hidden></p>
+
+  <dialog id="timer-dialog" aria-labelledby="timer-dialog-title">
+    <form method="dialog">
+      <h2 id="timer-dialog-title">インターバル終了</h2>
+      <p id="timer-dialog-message"></p>
+      <button class="primary">OK</button>
+    </form>
+  </dialog>
 
   <nav class="tab-bar" role="tablist">
     <button id="tab-workout" type="button" role="tab" aria-selected="true" aria-controls="panel-workout">ワークアウト</button>

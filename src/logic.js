@@ -1,11 +1,15 @@
 // 5/3/1法の計算ロジック。テスト可能にするため、DOMやlocalStorageには依存させない。
 
+import { DEFAULT_REST_SECONDS, isValidRestSeconds } from './timer.js';
+
 export const DATA_VERSION = 2;
 
 export const DEFAULT_SETTINGS = Object.freeze({
   barWeight: 20,
   roundingUnit: 2.5,
   availablePlates: Object.freeze([20, 15, 10, 5, 2.5, 1.25]),
+  restSeconds: DEFAULT_REST_SECONDS,
+  backgroundAlarm: true,
 });
 
 const toSet = ([percent, reps, isAmrap = false]) => ({ percent, reps, isAmrap });
@@ -298,6 +302,9 @@ const SETTINGS_RULES = {
   barWeight: isPositive,
   roundingUnit: isPositive,
   availablePlates: (value) => Array.isArray(value) && value.every(isPositive),
+  // タイマー追加前のデータやバックアップには項目がないため、省略を認める
+  restSeconds: (value) => value === undefined || isValidRestSeconds(value),
+  backgroundAlarm: (value) => value === undefined || typeof value === 'boolean',
 };
 
 const LIFT_RULES = {
