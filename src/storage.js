@@ -7,9 +7,9 @@ export const STORAGE_KEY = 'w531_tracker_data_v2';
 export const CORRUPTED_BACKUP_KEY = `${STORAGE_KEY}_corrupted`;
 
 const INITIAL_LIFTS = {
-  bench: { name: 'ベンチプレス', tm: 81.5, increment: 2.5 },
-  squat: { name: 'スクワット', tm: 91, increment: 5 },
-  deadlift: { name: 'デッドリフト', tm: 121.5, increment: 5 },
+  bench: { name: 'ベンチプレス', tm: 90, increment: 2.5 },
+  squat: { name: 'スクワット', tm: 95, increment: 5 },
+  deadlift: { name: 'デッドリフト', tm: 125, increment: 5 },
   ohp: { name: 'ショルダープレス', tm: 50, increment: 2.5 },
   incline: { name: 'インクラインベンチプレス', tm: 65, increment: 2.5 },
 };
