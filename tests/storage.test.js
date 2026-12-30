@@ -380,6 +380,7 @@ describe('addExercise / archiveExercise', () => {
       assert.throws(() => addExercise(data, { name, bodyPart: '腕' }), RangeError);
     }
     assert.throws(() => addExercise(data, { name: 'カール', bodyPart: '首' }), RangeError);
+    assert.throws(() => addExercise(data, { name: 'ベンチプレス', bodyPart: '胸' }), RangeError);
     assert.throws(() => archiveExercise(data, 'bench'), RangeError);
     assert.throws(() => archiveExercise(data, 'curl'), RangeError);
   });

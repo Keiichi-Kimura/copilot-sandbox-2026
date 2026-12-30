@@ -264,6 +264,61 @@ export function removeLog(data, log) {
 }
 
 /**
+ * 削除していない種目を、部位の定義順にまとめる。
+ *
+ * @param {{bodyPart: string, archived?: boolean}[]} exercises 種目マスター
+ * @returns {{bodyPart: string, exercises: object[]}[]} 種目がない部位は含まない
+ */
+export function groupExercisesByBodyPart(exercises) {
+  return BODY_PARTS
+    .map((bodyPart) => ({
+      bodyPart,
+      exercises: exercises.filter((item) => item.bodyPart === bodyPart && !item.archived),
+    }))
+    .filter((group) => group.exercises.length > 0);
+}
+
+/**
+ * 入力欄の内容からフリー記録を組み立てる。重量と回数が両方空の行は無視する。
+ *
+ * @param {object} data schemaVersion 2 のアプリデータ
+ * @param {{date: string, exerciseId: string, note?: string,
+ *   sets: {weight: string, reps: string, isWarmup?: boolean}[]}} input 入力内容
+ * @returns {object} mode "free" の統一ログ
+ * @throws {RangeError} 日付・種目・セットが不正な場合。message は画面に表示できる
+ */
+export function createFreeLog(data, { date, exerciseId, sets, note = '' }) {
+  assertValid(isDateString(date), '日付を入力してください');
+  assertValid(
+    data.exercises.some((item) => item.id === exerciseId && !item.archived),
+    '種目を選択してください',
+  );
+
+  const parsed = [];
+  sets.forEach((set, index) => {
+    if (set.weight.trim() === '' && set.reps.trim() === '') return;
+    const weight = parseNonNegativeNumber(set.weight);
+    const reps = parseNonNegativeNumber(set.reps);
+    assertValid(
+      weight !== null && isPositiveInteger(reps),
+      `${index + 1}セット目は重量（0以上）と回数（1以上の整数）を入力してください`,
+    );
+    parsed.push({ weight, reps, isWarmup: set.isWarmup === true, isAmrap: false });
+  });
+  assertValid(parsed.some((set) => !set.isWarmup), 'アップ以外のセットを1つ以上入力してください');
+
+  const prefix = `log_${date.replaceAll('-', '')}_`;
+  const numbers = data.workoutLogs
+    .filter((log) => log.id.startsWith(prefix))
+    .map((log) => Number(log.id.slice(prefix.length)))
+    .filter(Number.isInteger);
+  const id = `${prefix}${String(Math.max(0, ...numbers) + 1).padStart(3, '0')}`;
+  return {
+    id, date, exerciseId, mode: 'free', meta531: null, sets: parsed, note: note.trim(),
+  };
+}
+
+/**
  * SNS投稿用のサマリーテキストを生成する。
  *
  * @param {object} log ワークアウト記録

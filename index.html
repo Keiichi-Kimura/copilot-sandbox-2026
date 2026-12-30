@@ -24,6 +24,12 @@
 
   <main>
     <section id="panel-workout" class="panel" role="tabpanel" aria-labelledby="tab-workout">
+      <div id="view-switch" class="segmented views" role="group" aria-label="5/3/1の表示">
+        <button type="button" data-view="workout" aria-pressed="true">ワークアウト</button>
+        <button type="button" data-view="tm" aria-pressed="false">TM管理</button>
+      </div>
+
+      <div id="view-workout" class="panel">
       <div class="card">
         <label class="field">
           <span>種目</span>
@@ -99,14 +105,75 @@
         <textarea id="summary" rows="9" readonly aria-label="SNSサマリー"></textarea>
         <button id="copy-summary" type="button">コピー</button>
       </div>
+      </div>
+
+      <div id="view-tm" class="panel" hidden>
+        <div class="card">
+          <h2>Training Max (kg)</h2>
+          <div id="tm-list"></div>
+        </div>
+        <button id="advance-cycle" type="button" class="primary">次のサイクルへ進む</button>
+      </div>
     </section>
 
-    <section id="panel-tm" class="panel" role="tabpanel" aria-labelledby="tab-tm" hidden>
+    <section id="panel-free" class="panel" role="tabpanel" aria-labelledby="tab-free" hidden>
       <div class="card">
-        <h2>Training Max (kg)</h2>
-        <div id="tm-list"></div>
+        <label class="field">
+          <span>日付</span>
+          <input id="free-date" type="date">
+        </label>
+        <label class="field">
+          <span>部位で絞り込む</span>
+          <select id="free-body-part"></select>
+        </label>
+        <label class="field">
+          <span>種目</span>
+          <select id="free-exercise"></select>
+        </label>
+        <p id="free-exercise-empty" class="muted" hidden>この部位の種目はありません。「種目管理」で追加してください。</p>
       </div>
-      <button id="advance-cycle" type="button" class="primary">次のサイクルへ進む</button>
+
+      <div class="card">
+        <h2>セット</h2>
+        <div class="set-row set-head" aria-hidden="true">
+          <span>重量(kg)</span>
+          <span>回数</span>
+          <span>アップ</span>
+        </div>
+        <ul id="free-sets" class="set-rows"></ul>
+        <button id="free-add-set" type="button">＋セット追加</button>
+        <label class="field">
+          <span>メモ（任意）</span>
+          <input id="free-note" type="text" autocomplete="off">
+        </label>
+        <button id="free-save" type="button" class="primary">記録を保存</button>
+      </div>
+
+      <div class="card">
+        <h2>選択日のフリー記録</h2>
+        <p id="free-logs-empty" class="muted">この日の記録はありません。</p>
+        <ul id="free-logs" class="history"></ul>
+      </div>
+    </section>
+
+    <section id="panel-exercises" class="panel" role="tabpanel" aria-labelledby="tab-exercises" hidden>
+      <form id="exercise-form" class="card">
+        <h2>種目を追加</h2>
+        <label class="field">
+          <span>種目名</span>
+          <input id="exercise-name" type="text" autocomplete="off" enterkeyhint="done">
+        </label>
+        <label class="field">
+          <span>部位</span>
+          <select id="exercise-body-part"></select>
+        </label>
+        <button class="primary">追加</button>
+      </form>
+
+      <div class="card">
+        <h2>登録種目</h2>
+        <div id="exercise-list" class="exercise-list"></div>
+      </div>
     </section>
 
     <section id="panel-history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
@@ -128,7 +195,7 @@
       </div>
 
       <div class="card">
-        <h2>履歴</h2>
+        <h2>5/3/1の履歴</h2>
         <p id="history-empty" class="muted">記録はまだありません。</p>
         <ul id="history-list" class="history"></ul>
       </div>
@@ -157,8 +224,9 @@
   </dialog>
 
   <nav class="tab-bar" role="tablist">
-    <button id="tab-workout" type="button" role="tab" aria-selected="true" aria-controls="panel-workout">ワークアウト</button>
-    <button id="tab-tm" type="button" role="tab" aria-selected="false" aria-controls="panel-tm">TM管理</button>
+    <button id="tab-workout" type="button" role="tab" aria-selected="true" aria-controls="panel-workout">5/3/1</button>
+    <button id="tab-free" type="button" role="tab" aria-selected="false" aria-controls="panel-free">フリー記録</button>
+    <button id="tab-exercises" type="button" role="tab" aria-selected="false" aria-controls="panel-exercises">種目管理</button>
     <button id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="panel-history">履歴・設定</button>
   </nav>
 </body>

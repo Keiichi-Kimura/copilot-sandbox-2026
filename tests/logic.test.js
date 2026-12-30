@@ -6,11 +6,13 @@ import {
   calculateDailyStats,
   calculatePlates,
   calculateWorkoutSets,
+  createFreeLog,
   createLogId,
   createWorkoutLog,
   estimate1RM,
   formatLocalDate,
   generateSummary,
+  groupExercisesByBodyPart,
   parseImportData,
   parseNonNegativeNumber,
   removeLog,
@@ -430,6 +432,77 @@ describe('validateData (schemaVersion 2)', () => {
       const result = parseImportData(JSON.stringify(data));
       assert.equal(result.valid, false);
       assert.ok(result.errors.length > 0);
+    });
+  }
+});
+
+describe('groupExercisesByBodyPart', () => {
+  test('部位の定義順にまとめ、削除済みと空の部位を除く', () => {
+    const exercises = [
+      { id: 'a', bodyPart: '脚' },
+      { id: 'b', bodyPart: '胸' },
+      { id: 'c', bodyPart: '腕', archived: true },
+      { id: 'd', bodyPart: '胸', archived: false },
+    ];
+    assert.deepEqual(
+      groupExercisesByBodyPart(exercises)
+        .map((group) => [group.bodyPart, group.exercises.map(({ id }) => id)]),
+      [['胸', ['b', 'd']], ['脚', ['a']]],
+    );
+  });
+});
+
+describe('createFreeLog', () => {
+  const data = {
+    exercises: [
+      { id: 'bench', archived: false },
+      { id: 'custom-001', archived: true },
+    ],
+    workoutLogs: [{ id: 'log_20261230_002' }, { id: 'log-20261230-009' }],
+  };
+  const set = (weight, reps, isWarmup = false) => ({ weight, reps, isWarmup });
+  const input = (overrides) => ({
+    date: '2026-12-30', exerciseId: 'bench', sets: [set('60', '5')], ...overrides,
+  });
+
+  test('空の行を除いて記録にする。自重の0kgも保存する', () => {
+    const log = createFreeLog(data, input({
+      sets: [set('40', '10', true), set('', ''), set('62.5', '5'), set('0', '12')],
+      note: ' 好調 ',
+    }));
+    const saved = (weight, reps, isWarmup = false) => (
+      { weight, reps, isWarmup, isAmrap: false }
+    );
+    assert.deepEqual(log, {
+      id: 'log_20261230_003',
+      date: '2026-12-30',
+      exerciseId: 'bench',
+      mode: 'free',
+      meta531: null,
+      sets: [saved(40, 10, true), saved(62.5, 5), saved(0, 12)],
+      note: '好調',
+    });
+  });
+
+  const invalidCases = {
+    '日付が空': { date: '' },
+    '実在しない日付': { date: '2026-02-30' },
+    '未知の種目': { exerciseId: 'curl' },
+    '削除済みの種目': { exerciseId: 'custom-001' },
+    'セットがない': { sets: [] },
+    '全行が空': { sets: [set('', '')] },
+    'アップのみ': { sets: [set('40', '5', true)] },
+    '重量だけ': { sets: [set('60', '')] },
+    '回数だけ': { sets: [set('', '5')] },
+    '回数が0': { sets: [set('60', '0')] },
+    '回数が小数': { sets: [set('60', '2.5')] },
+    '重量が負数': { sets: [set('-1', '5')] },
+    '解釈できない入力': { sets: [set('60', '5'), set('invalid', '')] },
+  };
+
+  for (const [name, overrides] of Object.entries(invalidCases)) {
+    test(`拒否する: ${name}`, () => {
+      assert.throws(() => createFreeLog(data, input(overrides)), RangeError);
     });
   }
 });

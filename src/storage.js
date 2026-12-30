@@ -115,6 +115,10 @@ export function addExercise(data, { name, bodyPart }) {
   if (!BODY_PARTS.includes(bodyPart)) {
     throw new RangeError(`部位が不正です: ${bodyPart}`);
   }
+  // 選択欄で見分けられなくなるのを防ぐ
+  if (data.exercises.some((item) => item.name === trimmed && !item.archived)) {
+    throw new RangeError(`同じ名前の種目があります: ${trimmed}`);
+  }
 
   // 種目は論理削除で残るため、最大の連番の次にすれば過去のIDと重ならない
   const numbers = data.exercises
@@ -156,7 +160,7 @@ export function archiveExercise(data, exerciseId) {
 export function exportData(data) {
   // インポートできないバックアップが作られるのを防ぐ
   const { valid, errors } = validateData(data);
-  // UIが logs を更新した直後は workoutLogs が古いため、出力前にそろえる
+  // logs だけを更新したデータが渡されても、出力の workoutLogs とずれないようにする
   return { ok: valid, errors, text: valid ? JSON.stringify(migrateData(data), null, 2) : null };
 }
 

@@ -1,6 +1,6 @@
 # 5/3/1 トレーニング管理アプリの仕組み
 
-このアプリは、ブラウザだけで動くトレーニング管理アプリです。画面操作は `ui.js`、計算とデータ検証は `logic.js`、保存は `storage.js`、グラフは `chart.js`、インターバルタイマーは `timer.js`（計算）と `timerUi.js`（画面・通知）に分かれています。要件は [spec.md](./spec.md) を参照してください。
+このアプリは、ブラウザだけで動くトレーニング管理アプリです。画面操作は `ui.js`（5/3/1・履歴）、`freeUi.js`（フリー記録）、`exerciseUi.js`（種目管理）、計算とデータ検証は `logic.js`、保存は `storage.js`、グラフは `chart.js`、インターバルタイマーは `timer.js`（計算）と `timerUi.js`（画面・通知）に分かれています。要件は [spec.md](./spec.md) を参照してください。
 
 ## ファイル構成
 
@@ -13,7 +13,10 @@
 | [src/chart.js](../src/chart.js) | 記録をグラフ用に整形し、座標とSVGを作成する。 |
 | [src/timer.js](../src/timer.js) | タイマーの入力検証、残り時間、表示形式、終了音データの生成を行う。 |
 | [src/timerUi.js](../src/timerUi.js) | タイマーの画面操作、通知、音声再生、Wake Lockを制御する。 |
-| [src/ui.js](../src/ui.js) | 他のモジュールをつなぎ、画面の描画、入力、ボタン操作を制御する。 |
+| [src/ui.js](../src/ui.js) | 他のモジュールをつなぎ、5/3/1・履歴画面とタブ切り替えを制御する。 |
+| [src/freeUi.js](../src/freeUi.js) | フリー記録のセット入力、保存、選択日の記録の表示と削除を行う。 |
+| [src/exerciseUi.js](../src/exerciseUi.js) | 部位ごとの種目一覧、種目の追加と削除を行う。 |
+| [src/dom.js](../src/dom.js) | 画面モジュール共通のDOM操作を定義する。 |
 | [tests/timer.test.js](../tests/timer.test.js) | タイマーの入力範囲、残り時間、復元判定、終了音データをテストする。 |
 | [tests/logic.test.js](../tests/logic.test.js) | 計算、記録操作、入力・スキーマ検証などをテストする。 |
 | [tests/storage.test.js](../tests/storage.test.js) | モックの保存領域を使い、読み書き、破損時の処理、JSON入出力をテストする。 |
@@ -31,7 +34,7 @@
 ### データと状態
 
 - アプリデータ `data` は `version`、`settings`（バー重量・丸め単位・プレート・タイマー秒数と通知の設定）、`cycle`、`lifts`、`logs` と、`schemaVersion: 2` で追加した `exercises`（種目マスター）、`workoutLogs`（統一ログ）からなるオブジェクトです。`lifts` は5/3/1種目ごとの名前・TM（Training Max）・サイクルの増分を持ちます。初期値は `createInitialData()` を参照してください。
-- 5/3/1の記録は `logs` が正です。`workoutLogs` の `mode: "531"` は、読み込み・保存・入出力のたびに `migrateData()` が `logs` から作り直します（`mode: "free"` は保持します）。画面のメモリ上では、次の読み込みまで `workoutLogs` が `logs` より古い場合があります。`logs` はメインセットを持たないため、当時のTMと週から予定の重量・回数を復元します。
+- 5/3/1の記録は `logs` が正です。`workoutLogs` の `mode: "531"` は、読み込み・保存・入出力のたびに `migrateData()` が `logs` から作り直します（`mode: "free"` は保持します）。画面のメモリ上の `data` も、`commit()` が `migrateData()` を通してそろえます。フリー記録は `workoutLogs` に直接追加・削除します。`logs` はメインセットを持たないため、当時のTMと週から予定の重量・回数を復元します。
 - `ui.js` の `data` は実行中の画面が使う状態です。`selectedLiftKey`、`selectedWeek`、グラフの種目・期間もメモリ上で管理します。
 - `drafts` は種目と週ごとのチェック状態、レップ数、メモ、今回保存した記録を保持します。**チェック状態と未保存の下書きは `logs` に保存されず、再読み込みで消えます。**
 - 永続データは `localStorage` の `w531_tracker_data_v2` にJSON文字列として保存します。サーバーへの送信や端末間の自動同期はありません。

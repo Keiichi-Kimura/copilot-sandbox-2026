@@ -16,7 +16,10 @@ import {
   validateData,
 } from './logic.js';
 import { renderChart } from './chart.js';
-import { CORRUPTED_BACKUP_KEY, createStorage, exportData } from './storage.js';
+import { $, createElement } from './dom.js';
+import { initExercises } from './exerciseUi.js';
+import { initFreeLog } from './freeUi.js';
+import { CORRUPTED_BACKUP_KEY, createStorage, exportData, migrateData } from './storage.js';
 import { initRestTimer } from './timerUi.js';
 
 const TOAST_DURATION_MS = 3000;
@@ -32,17 +35,6 @@ let selectedWeek = 1;
 // 種目を行き来してもチェックや入力が消えないよう、種目と週ごとに保持する
 const drafts = new Map();
 let toastTimer;
-
-const $ = (id) => document.getElementById(id);
-
-// インポートしたデータをHTMLとして解釈させないため、文字列は textContent で入れる
-function createElement(tag, { text, className } = {}, ...children) {
-  const element = document.createElement(tag);
-  if (text !== undefined) element.textContent = text;
-  if (className) element.className = className;
-  element.append(...children);
-  return element;
-}
 
 function showToast(message, isError = false) {
   const toast = $('toast');
@@ -72,8 +64,9 @@ function commit(next, message) {
     showToast('入力値が不正なため保存できません', true);
     return false;
   }
-  data = next;
-  const { ok, errors } = store.save(next);
+  // 5/3/1の操作は logs だけを更新するため、画面上の workoutLogs もここでそろえる
+  data = migrateData(next);
+  const { ok, errors } = store.save(data);
   if (ok) {
     $('warning').hidden = true;
     showToast(message);
@@ -377,6 +370,7 @@ async function importBackup(input) {
   }
   data = result.data;
   drafts.clear();
+  freeLog.reset();
   if (!Object.hasOwn(data.lifts, selectedLiftKey)) {
     [selectedLiftKey] = Object.keys(data.lifts);
   }
@@ -397,6 +391,8 @@ function renderAll() {
   renderWorkout();
   renderTmList();
   renderHistory();
+  exercisesView.render();
+  freeLog.render();
   restTimer.renderSettings();
 }
 
@@ -409,10 +405,23 @@ function selectTab(selected) {
   window.scrollTo(0, 0);
 }
 
+// 5/3/1タブ内の「ワークアウト」「TM管理」を切り替える
+function selectView(view) {
+  for (const button of $('view-switch').children) {
+    const isSelected = button.dataset.view === view;
+    button.setAttribute('aria-pressed', String(isSelected));
+    $(`view-${button.dataset.view}`).hidden = !isSelected;
+  }
+}
+
 function bindEvents() {
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     tab.addEventListener('click', () => selectTab(tab));
   }
+  $('view-switch').addEventListener('click', (event) => {
+    const { view } = event.target.dataset;
+    if (view) selectView(view);
+  });
   $('lift-select').addEventListener('change', (event) => {
     selectedLiftKey = event.target.value;
     renderWorkout();
@@ -451,8 +460,17 @@ function bindEvents() {
     if (document.hidden) return;
     updateResult();
     updateChart();
+    freeLog.refreshDate();
   });
 }
+
+const freeLog = initFreeLog({ getData: () => data, commit, showToast });
+const exercisesView = initExercises({
+  getData: () => data,
+  commit,
+  showToast,
+  onChange: () => freeLog.render(),
+});
 
 const restTimer = initRestTimer({
   store,
