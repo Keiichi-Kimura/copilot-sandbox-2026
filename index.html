@@ -205,11 +205,16 @@
 
     <section id="panel-history" class="panel" role="tabpanel" aria-labelledby="tab-history" hidden>
       <div class="card">
-        <h2>推定1RM推移</h2>
+        <h2>推移グラフ</h2>
         <label class="field">
           <span>表示する種目</span>
-          <select id="chart-lift-select"></select>
+          <select id="chart-exercise"></select>
         </label>
+        <div id="chart-metric" class="segmented metrics" role="group" aria-label="指標">
+          <button type="button" data-metric="maxRm">最大RM</button>
+          <button type="button" data-metric="maxWeight">最大挙上量</button>
+          <button type="button" data-metric="totalVolume">合計挙上量</button>
+        </div>
         <div id="chart-period" class="segmented periods" role="group" aria-label="表示期間">
           <button type="button" data-period="1w">1週間</button>
           <button type="button" data-period="1m">1ヶ月</button>
@@ -218,6 +223,11 @@
           <button type="button" data-period="1y">1年</button>
           <button type="button" data-period="all">全期間</button>
         </div>
+        <dl class="chart-summary">
+          <div><dt>最新値</dt><dd id="chart-latest"></dd></div>
+          <div><dt>自己ベスト</dt><dd id="chart-best"></dd></div>
+          <div><dt>記録日数</dt><dd id="chart-days"></dd></div>
+        </dl>
         <div id="chart-container" class="chart"></div>
       </div>
 

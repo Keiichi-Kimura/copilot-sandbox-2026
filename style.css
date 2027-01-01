@@ -175,6 +175,34 @@ button:disabled {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.segmented.metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* 320px幅でも「最大挙上量」などが折り返さないようにする */
+.segmented.metrics button {
+  font-size: 14px;
+}
+
+.chart-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  text-align: center;
+}
+
+.chart-summary dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chart-summary dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .set-rows {
   display: flex;
   flex-direction: column;

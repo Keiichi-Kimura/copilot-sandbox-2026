@@ -16,7 +16,7 @@ import {
   validateData,
 } from './logic.js';
 import { initCalendar } from './calendarUi.js';
-import { renderChart } from './chart.js';
+import { initChart } from './chartUi.js';
 import { $, createElement } from './dom.js';
 import { initExercises } from './exerciseUi.js';
 import { initFreeLog } from './freeUi.js';
@@ -36,8 +36,6 @@ const store = createStorage();
 const loaded = store.load();
 let { data } = loaded;
 let selectedLiftKey = Object.keys(data.lifts)[0];
-let chartLiftKey = selectedLiftKey;
-let chartPeriod = 'all';
 let selectedWeek = 1;
 // 種目を行き来してもチェックや入力が消えないよう、種目と週ごとに保持する
 const drafts = new Map();
@@ -82,6 +80,8 @@ function commit(next, message) {
     showWarning(`${errors.join(' ')}。再読み込み前にJSONをエクスポートしてください。`);
     showToast('保存できませんでした', true);
   }
+  // どの画面の保存・削除・種目追加もここを通るため、グラフはここで更新する
+  chart.render();
   return true;
 }
 
@@ -313,26 +313,11 @@ function deleteWorkoutLog(workoutLog) {
   if (commit({ ...data, workoutLogs }, '記録を削除しました')) freeLog.render();
 }
 
-function updateChart() {
-  $('chart-lift-select').value = chartLiftKey;
-  for (const button of $('chart-period').children) {
-    button.setAttribute('aria-pressed', String(button.dataset.period === chartPeriod));
-  }
-  renderChart($('chart-container'), data.logs, {
-    liftKey: chartLiftKey,
-    liftName: data.lifts[chartLiftKey].name,
-    period: chartPeriod,
-    today: formatLocalDate(),
-  });
-}
-
-// 記録が変わる操作（保存・削除・インポート）はすべてここを通り、グラフも更新される
 function renderHistory() {
   // 新しい日付を上にする。同じ日は後から保存したものを上にする
   const logs = [...data.logs].reverse().sort((a, b) => b.date.localeCompare(a.date));
   $('history-empty').hidden = logs.length > 0;
   $('history-list').replaceChildren(...logs.map(createHistoryItem));
-  updateChart();
 }
 
 function downloadBackup() {
@@ -398,16 +383,13 @@ async function importBackup(input) {
 
 function renderAll() {
   $('cycle-label').textContent = `サイクル ${data.cycle}`;
-  for (const id of ['lift-select', 'chart-lift-select']) {
-    $(id).replaceChildren(
-      ...Object.entries(data.lifts).map(([key, lift]) => new Option(lift.name, key)),
-    );
-  }
-  // インポートで表示中の種目がなくなる場合がある
-  if (!Object.hasOwn(data.lifts, chartLiftKey)) [chartLiftKey] = Object.keys(data.lifts);
+  $('lift-select').replaceChildren(
+    ...Object.entries(data.lifts).map(([key, lift]) => new Option(lift.name, key)),
+  );
   renderWorkout();
   renderTmList();
   renderHistory();
+  chart.render();
   exercisesView.render();
   freeLog.render();
   calendar.render();
@@ -446,16 +428,6 @@ function bindEvents() {
     selectedLiftKey = event.target.value;
     renderWorkout();
   });
-  $('chart-lift-select').addEventListener('change', (event) => {
-    chartLiftKey = event.target.value;
-    updateChart();
-  });
-  $('chart-period').addEventListener('click', (event) => {
-    const { period } = event.target.dataset;
-    if (!period) return;
-    chartPeriod = period;
-    updateChart();
-  });
   $('week-selector').addEventListener('click', (event) => {
     const { week } = event.target.dataset;
     if (!week) return;
@@ -479,12 +451,13 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     updateResult();
-    updateChart();
+    chart.render();
     freeLog.refreshDate();
     calendar.render();
   });
 }
 
+const chart = initChart({ getData: () => data });
 const freeLog = initFreeLog({ getData: () => data, commit, showToast });
 const exercisesView = initExercises({
   getData: () => data,

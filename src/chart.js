@@ -1,16 +1,40 @@
-// 推定1RM推移のSVG折れ線グラフ。データ整形と座標計算は、テストできるようDOMに依存させない。
+// 種目ごとの指標推移のSVG折れ線グラフ。データ整形と座標計算は、テストできるようDOMに依存させない。
+
+import { BODY_PARTS, calculateDailyStats } from './logic.js';
 
 // 375px幅の画面でほぼ等倍になる大きさ
 export const CHART_SIZE = Object.freeze({ width: 320, height: 200 });
+// left は最小値。縦軸の目盛りが長い場合は広げる
 export const PLOT_AREA = Object.freeze({ left: 44, right: 312, top: 32, bottom: 160 });
 
-const MIN_POINTS = 2;
+const KG_SCALE = { minStep: 0.5, flatPadding: () => 2.5 };
+
+// statKey は calculateDailyStats の項目名。minStep は目盛りが同じ表示にならないようにする下限、
+// flatPadding は値が1種類だけの場合に上下へ取る幅
+export const METRICS = Object.freeze({
+  maxRm: Object.freeze({ title: '推定1RM', statKey: 'max1RM', fractionDigits: 1, ...KG_SCALE }),
+  maxWeight: Object.freeze({ title: '最大挙上量', statKey: 'maxWeight', ...KG_SCALE }),
+  totalVolume: Object.freeze({
+    title: '合計挙上量',
+    statKey: 'totalVolume',
+    // 数千kgになるため、値に比例した幅にする
+    minStep: 1,
+    flatPadding: (value) => Math.max(value * 0.1, 10),
+  }),
+});
+
 // 両端の点の数値や日付が、縦軸の目盛りや画面端と重ならないための内側の余白
 const INSET_X = 20;
 // これより点が多いと数値が読みにくくなるため、最新値だけを表示する
 const MAX_LABELED_POINTS = 6;
 // 数値ラベル1つが占める大きさの目安
-const VALUE_LABEL = Object.freeze({ width: 36, height: 13 });
+const VALUE_LABEL = Object.freeze({ minWidth: 36, height: 13 });
+// 11pxの文字1つ分の幅の目安。DOMなしで余白を決められるように概算する
+const DIGIT_WIDTH = 7;
+const PUNCTUATION_WIDTH = 3.5;
+// 縦軸の目盛りラベルと、グラフ領域・SVG左端との間隔
+const Y_LABEL_GAP = 6;
+const Y_LABEL_MARGIN = 2;
 const MS_PER_DAY = 86_400_000;
 const PERIODS = Object.freeze({
   '1w': { days: 7 },
@@ -20,23 +44,80 @@ const PERIODS = Object.freeze({
   '1y': { months: 12 },
   all: {},
 });
-// 差がごくわずかな値でも、目盛りが同じ表示にならないようにする下限
-const MIN_Y_STEP = 0.5;
-const FLAT_RANGE_PADDING = 2.5;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+function getMetric(metric) {
+  if (!Object.hasOwn(METRICS, metric)) {
+    throw new RangeError(`指標が不正です: ${metric}`);
+  }
+  return METRICS[metric];
+}
+
 /**
- * 指定した種目の推定1RMを日付の昇順に並べる。推定1RMがない記録（Deload）は除く。
+ * 指標の値を3桁区切りの文字列にする（単位は付けない）。
  *
- * @param {object[]} logs ワークアウト記録
- * @param {string} liftKey 種目キー
- * @returns {{date: string, value: number}[]} 同じ日の記録は保存順
+ * @param {number} value 値(kg)
+ * @param {'maxRm' | 'maxWeight' | 'totalVolume'} metric 指標
+ * @returns {string} 例: "3,500"。最大RMは小数第1位まで表示する
  */
-export function buildChartSeries(logs, liftKey) {
-  return logs
-    .filter((log) => log.liftKey === liftKey && log.estimated1RM !== null)
-    .map((log) => ({ date: log.date, value: log.estimated1RM }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+export function formatMetricValue(value, metric) {
+  const { fractionDigits } = getMetric(metric);
+  return value.toLocaleString('ja-JP', fractionDigits === undefined
+    ? {}
+    : { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
+}
+
+/**
+ * 指定した種目の指標を日付の昇順に並べる。集計の対象と方法は calculateDailyStats に従う。
+ *
+ * @param {object[]} workoutLogs 統一ログ
+ * @param {string} exerciseId 種目ID
+ * @param {'maxRm' | 'maxWeight' | 'totalVolume'} metric 指標
+ * @returns {{date: string, value: number}[]} 1日につき1件
+ */
+export function buildChartSeries(workoutLogs, exerciseId, metric) {
+  const { statKey } = getMetric(metric);
+  return calculateDailyStats(workoutLogs, exerciseId)
+    .map((day) => ({ date: day.date, value: day[statKey] }));
+}
+
+/**
+ * 全期間の最新値・最高値・記録日数を返す。
+ *
+ * @param {{value: number}[]} series 日付昇順の全データ
+ * @returns {{latest: number, best: number, days: number} | null} データがない場合は null
+ */
+export function summarizeSeries(series) {
+  if (series.length === 0) return null;
+  return {
+    latest: series.at(-1).value,
+    best: series.reduce((best, { value }) => Math.max(best, value), 0),
+    days: series.length,
+  };
+}
+
+/**
+ * グラフの選択肢を部位ごとにまとめる。削除済みの種目は、記録がある場合だけ含める。
+ *
+ * @param {{id: string, name: string, bodyPart: string, archived?: boolean}[]} exercises
+ *   種目マスター
+ * @param {{exerciseId: string}[]} workoutLogs 統一ログ
+ * @returns {{bodyPart: string, options: {id: string, name: string, label: string}[]}[]}
+ *   部位の定義順。選択肢がない部位は含まない
+ */
+export function groupChartExercises(exercises, workoutLogs) {
+  const logged = new Set(workoutLogs.map((log) => log.exerciseId));
+  const visible = exercises.filter((item) => !item.archived || logged.has(item.id));
+  return BODY_PARTS
+    .map((bodyPart) => ({
+      bodyPart,
+      options: visible
+        .filter((item) => item.bodyPart === bodyPart)
+        .map(({ id, name, archived }) => (
+          { id, name, label: archived ? `${name}（アーカイブ済）` : name }
+        )),
+    }))
+    .filter((group) => group.options.length > 0);
 }
 
 const toDayNumber = (date) => Date.parse(`${date}T00:00:00Z`) / MS_PER_DAY;
@@ -84,18 +165,13 @@ export function filterByRange(series, { start, end }) {
 /**
  * グラフを描かない場合の案内文を返す。
  *
- * @param {{value: number}[]} series 種目の全データ
+ * @param {number} totalCount 全期間の件数
  * @param {number} visibleCount 選択した期間内の件数
  * @returns {string | null} グラフを描く場合は null
  */
-export function getChartMessage(series, visibleCount) {
-  if (series.length >= MIN_POINTS) {
-    return visibleCount === 0 ? '選択した期間に記録はありません。期間を広げてください。' : null;
-  }
-  const current = series.length === 0
-    ? '推定1RMの記録はまだありません。'
-    : `現在の記録は1件（推定1RM ${series[0].value.toFixed(1)}kg）です。`;
-  return `${current}2件以上記録すると推移グラフが表示されます（Deloadは除く）。`;
+export function getChartMessage(totalCount, visibleCount) {
+  if (totalCount === 0) return '記録がありません（アップと0kgのセットは集計しません）。';
+  return visibleCount === 0 ? '選択した期間に記録はありません。期間を広げてください。' : null;
 }
 
 // 目盛り幅を 1, 2, 2.5, 5 の10のべき乗倍にそろえる
@@ -104,14 +180,15 @@ function niceStep(rawStep) {
   return [1, 2, 2.5, 5, 10].find((factor) => factor * magnitude >= rawStep) * magnitude;
 }
 
-function buildYTicks(values) {
+function buildYTicks(values, { minStep, flatPadding }) {
   let min = Math.min(...values);
   let max = Math.max(...values);
   if (min === max) {
-    min = Math.max(min - FLAT_RANGE_PADDING, 0);
-    max += FLAT_RANGE_PADDING;
+    const padding = flatPadding(max);
+    min = Math.max(min - padding, 0);
+    max += padding;
   }
-  const step = Math.max(niceStep((max - min) / 3), MIN_Y_STEP);
+  const step = Math.max(niceStep((max - min) / 3), minStep);
   const first = Math.floor(min / step);
   const count = Math.ceil(max / step) - first + 1;
   return Array.from({ length: count }, (_, i) => Number(((first + i) * step).toFixed(3)));
@@ -130,12 +207,20 @@ function buildDateTicks(startDay, endDay, toX) {
   });
 }
 
+const estimateTextWidth = (text) => [...text].reduce(
+  (width, char) => width + (char === ',' || char === '.' ? PUNCTUATION_WIDTH : DIGIT_WIDTH),
+  0,
+);
+
+const valueLabelWidth = (label) => Math.max(estimateTextWidth(label), VALUE_LABEL.minWidth);
+
 // 6件以下は新しい点から順に、重ならない数値だけを表示する。7件以上は最新値のみ
 function selectValueLabels(points) {
   const shown = [points.at(-1)];
   if (points.length <= MAX_LABELED_POINTS) {
     for (const point of points.slice(0, -1).reverse()) {
-      const overlaps = shown.some((other) => Math.abs(point.x - other.x) < VALUE_LABEL.width
+      const overlaps = shown.some((other) => Math.abs(point.x - other.x)
+          < (valueLabelWidth(point.label) + valueLabelWidth(other.label)) / 2
         && Math.abs(point.y - other.y) < VALUE_LABEL.height);
       if (!overlaps) shown.push(point);
     }
@@ -148,34 +233,49 @@ function selectValueLabels(points) {
  *
  * @param {{date: string, value: number}[]} series 期間内の日付昇順のデータ
  * @param {{start: string, end: string}} range 横軸の期間
- * @returns {{points: object[], xTicks: object[], yTicks: object[]} | null}
- *   データがない場合は null
+ * @param {'maxRm' | 'maxWeight' | 'totalVolume'} metric 指標
+ * @returns {{plot: object, points: object[], xTicks: object[], yTicks: object[]} | null}
+ *   plot は描画領域。データがない場合は null
  */
-export function calculateChartLayout(series, range) {
+export function calculateChartLayout(series, range, metric) {
   if (series.length === 0) return null;
 
-  const tickValues = buildYTicks(series.map((item) => item.value));
+  const format = (value) => formatMetricValue(value, metric);
+  const tickValues = buildYTicks(series.map((item) => item.value), getMetric(metric));
+  // 目盛りは端数がなければ整数で表示する
+  const tickLabels = tickValues.map((value) => value.toLocaleString('ja-JP'));
+  const plot = {
+    ...PLOT_AREA,
+    left: Math.max(
+      PLOT_AREA.left,
+      Math.ceil(Math.max(...tickLabels.map(estimateTextWidth))) + Y_LABEL_GAP + Y_LABEL_MARGIN,
+    ),
+  };
   const yMin = tickValues[0];
   const yMax = tickValues.at(-1);
-  const toY = (value) => PLOT_AREA.bottom
-    - ((value - yMin) / (yMax - yMin)) * (PLOT_AREA.bottom - PLOT_AREA.top);
+  const toY = (value) => plot.bottom
+    - ((value - yMin) / (yMax - yMin)) * (plot.bottom - plot.top);
 
   const startDay = toDayNumber(range.start);
   const endDay = toDayNumber(range.end);
-  const startX = PLOT_AREA.left + INSET_X;
-  const width = PLOT_AREA.right - INSET_X - startX;
+  const labels = series.map((item) => format(item.value));
+  // 端の点の数値が長い場合も、目盛りや画面端にはみ出さないようにする
+  const inset = Math.max(INSET_X, Math.ceil(Math.max(...labels.map(estimateTextWidth)) / 2) + 2);
+  const startX = plot.left + inset;
+  const width = plot.right - inset - startX;
   // 期間が1日だけの場合は中央に置く
   const toX = (day) => startX
     + width * (startDay === endDay ? 0.5 : (day - startDay) / (endDay - startDay));
 
-  const positions = series.map(({ date, value }) => (
-    { date, value, x: toX(toDayNumber(date)), y: toY(value) }
+  const positions = series.map(({ date, value }, i) => (
+    { date, value, label: labels[i], x: toX(toDayNumber(date)), y: toY(value) }
   ));
   const labeled = selectValueLabels(positions);
   return {
+    plot,
     points: positions.map((point) => ({ ...point, showValue: labeled.has(point) })),
     xTicks: buildDateTicks(startDay, endDay, toX),
-    yTicks: tickValues.map((value) => ({ value, y: toY(value) })),
+    yTicks: tickValues.map((value, i) => ({ value, label: tickLabels[i], y: toY(value) })),
   };
 }
 
@@ -188,28 +288,26 @@ function createSvg(tag, attributes, text) {
   return element;
 }
 
-function createChartSvg({ points, xTicks, yTicks }, description) {
+function createChartSvg({ plot, points, xTicks, yTicks }, title, description) {
   const svg = createSvg('svg', {
     viewBox: `0 0 ${CHART_SIZE.width} ${CHART_SIZE.height}`,
     role: 'img',
     'aria-label': description,
   });
 
-  for (const { value, y } of yTicks) {
+  for (const { label, y } of yTicks) {
     svg.append(
-      createSvg('line', {
-        class: 'chart-grid', x1: PLOT_AREA.left, x2: PLOT_AREA.right, y1: y, y2: y,
-      }),
-      createSvg('text', { x: PLOT_AREA.left - 6, y: y + 4, 'text-anchor': 'end' }, value),
+      createSvg('line', { class: 'chart-grid', x1: plot.left, x2: plot.right, y1: y, y2: y }),
+      createSvg('text', { x: plot.left - Y_LABEL_GAP, y: y + 4, 'text-anchor': 'end' }, label),
     );
   }
   for (const { x, label } of xTicks) {
-    svg.append(createSvg('text', { x, y: PLOT_AREA.bottom + 16, 'text-anchor': 'middle' }, label));
+    svg.append(createSvg('text', { x, y: plot.bottom + 16, 'text-anchor': 'middle' }, label));
   }
   svg.append(
-    createSvg('text', { x: 2, y: 12 }, '重量(kg)'),
+    createSvg('text', { x: 2, y: 12 }, `${title}(kg)`),
     createSvg('text', {
-      x: (PLOT_AREA.left + PLOT_AREA.right) / 2,
+      x: (plot.left + plot.right) / 2,
       y: CHART_SIZE.height - 4,
       'text-anchor': 'middle',
     }, '日付'),
@@ -224,10 +322,10 @@ function createChartSvg({ points, xTicks, yTicks }, description) {
     svg.append(createSvg('circle', { class: 'chart-dot', cx: x, cy: y, r: radius }));
   }
   // 数値は線や点に隠れないよう最後に描く
-  for (const { x, y, value } of points.filter((point) => point.showValue)) {
+  for (const { x, y, label } of points.filter((point) => point.showValue)) {
     svg.append(createSvg('text', {
       class: 'chart-value', x, y: y - 8, 'text-anchor': 'middle',
-    }, value.toFixed(1)));
+    }, label));
   }
   return svg;
 }
@@ -236,15 +334,15 @@ function createChartSvg({ points, xTicks, yTicks }, description) {
  * コンテナに推移グラフ、または案内文を描画する。
  *
  * @param {HTMLElement} container 描画先
- * @param {object[]} logs ワークアウト記録
- * @param {{liftKey: string, liftName: string, period: string, today: string}} options
- *   表示する種目と期間
+ * @param {{date: string, value: number}[]} series buildChartSeries で作った全期間のデータ
+ * @param {{exerciseName: string, metric: string, period: string, today: string}} options
+ *   表示する種目の名前、指標、期間
  */
-export function renderChart(container, logs, { liftKey, liftName, period, today }) {
-  const series = buildChartSeries(logs, liftKey);
+export function renderChart(container, series, { exerciseName, metric, period, today }) {
+  const { title } = getMetric(metric);
   const range = getPeriodRange(series, period, today);
   const visible = filterByRange(series, range);
-  const message = getChartMessage(series, visible.length);
+  const message = getChartMessage(series.length, visible.length);
   if (message !== null) {
     const paragraph = document.createElement('p');
     paragraph.className = 'chart-message';
@@ -253,7 +351,10 @@ export function renderChart(container, logs, { liftKey, liftName, period, today 
     return;
   }
   const latest = visible.at(-1);
-  const description = `${liftName}の推定1RM推移（${range.start}から${range.end}）。`
-    + `${visible.length}件、最新は${latest.date}の${latest.value.toFixed(1)}kg`;
-  container.replaceChildren(createChartSvg(calculateChartLayout(visible, range), description));
+  const description = `${exerciseName}の${title}推移（${range.start}から${range.end}）。`
+    + `${visible.length}日分、最新は${latest.date}の${formatMetricValue(latest.value, metric)}kg`;
+  // 記録が1日分だけの場合は、端に寄らないようその日を中央にする
+  const xRange = series.length === 1 ? { start: latest.date, end: latest.date } : range;
+  const layout = calculateChartLayout(visible, xRange, metric);
+  container.replaceChildren(createChartSvg(layout, title, description));
 }

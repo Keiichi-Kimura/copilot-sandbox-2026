@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { after, before, describe, test } from 'node:test';
 
 import {
   CHART_SIZE,
@@ -7,72 +7,129 @@ import {
   buildChartSeries,
   calculateChartLayout,
   filterByRange,
+  formatMetricValue,
   getChartMessage,
   getPeriodRange,
+  groupChartExercises,
+  renderChart,
+  summarizeSeries,
 } from '../src/chart.js';
+import { createInitialData, migrateData } from '../src/storage.js';
 
-const createLog = (date, estimated1RM, liftKey = 'bench') => ({ date, estimated1RM, liftKey });
+const METRIC_KEYS = ['maxRm', 'maxWeight', 'totalVolume'];
+
+const createLog = (date, sets, exerciseId = 'bench', mode = 'free') => ({
+  date,
+  exerciseId,
+  mode,
+  sets: sets.map(([weight, reps, isWarmup = false]) => ({ weight, reps, isWarmup })),
+});
+
+// 同じ日に5/3/1（Week 1・AMRAP 8回）とフリー記録がある実データの形
+const createMixedLogs = () => {
+  const data = createInitialData();
+  return migrateData({
+    ...data,
+    logs: [{
+      id: 'log-20261229-001',
+      date: '2026-12-29',
+      cycle: 1,
+      week: 1,
+      liftKey: 'bench',
+      tmAtTime: 80,
+      amrapWeight: 67.5,
+      amrapReps: 8,
+      estimated1RM: 85.5,
+      memo: '',
+    }],
+    workoutLogs: [createLog('2026-12-29', [[100, 1], [40, 20, true], [60, 10]])],
+  }).workoutLogs;
+};
 
 const createSeries = (values) => values.map((value, i) => ({
   date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
   value,
 }));
 
-const layoutOf = (series) => calculateChartLayout(
+const layoutOf = (series, metric = 'maxRm') => calculateChartLayout(
   series,
   { start: series[0].date, end: series.at(-1).date },
+  metric,
 );
 
 describe('buildChartSeries', () => {
-  test('履歴0件は空配列', () => {
-    assert.deepEqual(buildChartSeries([], 'bench'), []);
+  test('同じ日の5/3/1とフリー記録を指標ごとに1件へ集計する', () => {
+    const logs = createMixedLogs();
+    const valueOf = (metric) => buildChartSeries(logs, 'bench', metric);
+
+    // 5/3/1: 52.5×5, 60×5, 67.5×8 / フリー: 100×1, 60×10（アップは除く）
+    assert.deepEqual(valueOf('maxRm'), [{ date: '2026-12-29', value: 100 }]);
+    assert.deepEqual(valueOf('maxWeight'), [{ date: '2026-12-29', value: 100 }]);
+    assert.deepEqual(valueOf('totalVolume'), [{ date: '2026-12-29', value: 1802.5 }]);
   });
 
-  test('1件はそのまま返す', () => {
-    assert.deepEqual(
-      buildChartSeries([createLog('2026-12-29', 88.7)], 'bench'),
-      [{ date: '2026-12-29', value: 88.7 }],
-    );
-  });
-
-  test('日付の昇順に並べ、同じ日は保存順で全件残し、元の配列は変えない', () => {
+  test('日付の昇順に並べ、他の種目と集計対象外だけの日を除く', () => {
     const logs = [
-      createLog('2026-12-29', 90),
-      createLog('2027-01-05', 95),
-      createLog('2026-12-01', 85),
-      createLog('2026-12-29', 87),
+      createLog('2027-01-05', [[90, 3]]),
+      createLog('2026-12-01', [[80, 5]]),
+      createLog('2026-12-02', [[0, 10], [60, 5, true]]),
+      createLog('2026-12-03', [[120, 5]], 'squat'),
     ];
-    const original = structuredClone(logs);
-
-    assert.deepEqual(buildChartSeries(logs, 'bench').map((p) => [p.date, p.value]), [
-      ['2026-12-01', 85],
-      ['2026-12-29', 90],
-      ['2026-12-29', 87],
-      ['2027-01-05', 95],
+    assert.deepEqual(buildChartSeries(logs, 'bench', 'maxRm'), [
+      { date: '2026-12-01', value: 93.3 },
+      { date: '2027-01-05', value: 99 },
     ]);
-    assert.deepEqual(logs, original);
+    assert.deepEqual(buildChartSeries([], 'bench', 'totalVolume'), []);
   });
 
-  test('他の種目と推定1RMがない記録（Deload）を除き、0kgは残す', () => {
-    const logs = [
-      createLog('2026-12-01', 100, 'squat'),
-      createLog('2026-12-02', null),
-      createLog('2026-12-03', 0),
+  test('不正な指標は例外', () => {
+    assert.throws(() => buildChartSeries([], 'bench', 'max1RM'), RangeError);
+  });
+});
+
+describe('formatMetricValue / summarizeSeries', () => {
+  test('3桁区切りにし、最大RMは小数第1位まで表示する', () => {
+    assert.equal(formatMetricValue(100, 'maxRm'), '100.0');
+    assert.equal(formatMetricValue(61.25, 'maxWeight'), '61.25');
+    assert.equal(formatMetricValue(3500, 'totalVolume'), '3,500');
+    assert.equal(formatMetricValue(12345.5, 'totalVolume'), '12,345.5');
+  });
+
+  test('最新値・最高値・日数を返し、データがなければ null', () => {
+    assert.deepEqual(summarizeSeries(createSeries([3000, 4200, 3500])), {
+      latest: 3500, best: 4200, days: 3,
+    });
+    assert.equal(summarizeSeries([]), null);
+  });
+});
+
+describe('groupChartExercises', () => {
+  test('部位順にまとめ、削除済みの種目は記録がある場合だけ含める', () => {
+    const exercise = (id, bodyPart, archived) => ({ id, name: id, bodyPart, archived });
+    const exercises = [
+      exercise('curl', '腕'),
+      exercise('bench', '胸'),
+      exercise('dips', '胸', true),
+      exercise('fly', '胸', true),
     ];
-    assert.deepEqual(buildChartSeries(logs, 'bench'), [{ date: '2026-12-03', value: 0 }]);
+    const groups = groupChartExercises(exercises, [createLog('2026-12-01', [[10, 5]], 'dips')]);
+
+    assert.deepEqual(groups.map((group) => [group.bodyPart, group.options.map((o) => o.label)]), [
+      ['胸', ['bench', 'dips（アーカイブ済）']],
+      ['腕', ['curl']],
+    ]);
   });
 });
 
 describe('getChartMessage', () => {
-  test('0件と1件は案内文、2件以上は null', () => {
-    assert.match(getChartMessage([], 0), /まだありません.*2件以上/);
-    assert.match(getChartMessage(createSeries([88]), 1), /1件（推定1RM 88\.0kg）.*2件以上/);
-    assert.equal(getChartMessage(createSeries([88, 90]), 2), null);
+  test('0件は「記録がありません」、1件以上は null', () => {
+    assert.match(getChartMessage(0, 0), /記録がありません/);
+    assert.equal(getChartMessage(1, 1), null);
+    assert.equal(getChartMessage(2, 1), null);
   });
 
-  test('2件以上あれば期間内が1件でも描画し、0件は案内文', () => {
-    assert.equal(getChartMessage(createSeries([88, 90]), 1), null);
-    assert.match(getChartMessage(createSeries([88, 90]), 0), /選択した期間に記録はありません/);
+  test('期間内が0件なら案内文', () => {
+    assert.match(getChartMessage(2, 0), /選択した期間に記録はありません/);
   });
 });
 
@@ -128,7 +185,29 @@ describe('calculateChartLayout', () => {
   };
 
   test('データがなければ null', () => {
-    assert.equal(calculateChartLayout([], { start: '2026-01-01', end: '2026-01-08' }), null);
+    const range = { start: '2026-01-01', end: '2026-01-08' };
+    assert.equal(calculateChartLayout([], range, 'maxRm'), null);
+  });
+
+  test('数千kg以上は目盛りを3桁区切りにし、ラベル幅に応じて左余白を広げる', () => {
+    const small = layoutOf(createSeries([3000, 3500]), 'totalVolume');
+    const large = layoutOf(createSeries([100_000, 250_000]), 'totalVolume');
+
+    assert.ok(small.yTicks.some((t) => t.label === '3,000'));
+    assert.equal(small.plot.left, PLOT_AREA.left);
+    assert.ok(large.plot.left > PLOT_AREA.left);
+    for (const { plot, points, yTicks } of [small, large]) {
+      // 目盛りの文字は右端を plot.left - 6 に合わせるため、1文字約6.5pxでも左端に収まる
+      for (const { label } of yTicks) assert.ok(plot.left - 6 - label.length * 6.5 >= 0, label);
+      for (const { x, label } of points) assert.ok(x - label.length * 3 >= plot.left, label);
+    }
+  });
+
+  test('1件だけの合計挙上量は、値に比例した目盛り幅で中央に置く', () => {
+    const { plot, points, yTicks } = layoutOf(createSeries([3500]), 'totalVolume');
+
+    assert.equal(points[0].y, (plot.top + plot.bottom) / 2);
+    assert.deepEqual(yTicks.map((t) => t.label), ['3,000', '3,250', '3,500', '3,750', '4,000']);
   });
 
   test('横位置は日数に比例し、重いほど上に置く', () => {
@@ -147,7 +226,7 @@ describe('calculateChartLayout', () => {
 
   test('期間の端ではなく記録の日付の位置に置く', () => {
     const range = { start: '2026-01-01', end: '2026-01-11' };
-    const layout = calculateChartLayout([{ date: '2026-01-06', value: 88 }], range);
+    const layout = calculateChartLayout([{ date: '2026-01-06', value: 88 }], range, 'maxRm');
     const [first, last] = [layout.xTicks[0], layout.xTicks.at(-1)];
 
     assert.equal(layout.points[0].x, (first.x + last.x) / 2);
@@ -202,7 +281,11 @@ describe('calculateChartLayout', () => {
       for (const start of ['2026-01-01', '2026-12-31']) {
         const end = new Date(Date.parse(`${start}T00:00:00Z`) + days * 86_400_000)
           .toISOString().slice(0, 10);
-        const { xTicks } = calculateChartLayout([{ date: start, value: 90 }], { start, end });
+        const { xTicks } = calculateChartLayout(
+          [{ date: start, value: 90 }],
+          { start, end },
+          'maxRm',
+        );
 
         assert.ok(xTicks.length >= 2);
         assert.equal(new Set(xTicks.map((t) => t.label)).size, xTicks.length);
@@ -224,4 +307,85 @@ describe('calculateChartLayout', () => {
       ['26/12/29', '27/01/05'],
     );
   });
+});
+
+describe('renderChart', () => {
+  // SVGの組み立てに使うDOM操作だけを持つ代用品
+  const createElement = (tag) => ({
+    tag,
+    attributes: {},
+    children: [],
+    textContent: '',
+    setAttribute(name, value) {
+      this.attributes[name] = String(value);
+    },
+    append(...children) {
+      this.children.push(...children);
+    },
+    replaceChildren(...children) {
+      this.children = children;
+    },
+  });
+  let originalDocument;
+  before(() => {
+    originalDocument = globalThis.document;
+    globalThis.document = { createElement, createElementNS: (_, tag) => createElement(tag) };
+  });
+  after(() => {
+    globalThis.document = originalDocument;
+  });
+
+  const render = (series, metric, period = 'all') => {
+    const container = createElement('div');
+    renderChart(container, series, {
+      exerciseName: 'ベンチプレス', metric, period, today: '2026-12-31',
+    });
+    return container.children[0];
+  };
+  const childrenOf = (svg, tag) => svg.children.filter((child) => child.tag === tag);
+  const textsOf = (svg) => childrenOf(svg, 'text').map((child) => child.textContent);
+  const valuesOf = (svg) => childrenOf(svg, 'text')
+    .filter((child) => child.attributes.class === 'chart-value')
+    .map((child) => child.textContent);
+
+  for (const [metric, title, values] of [
+    ['maxRm', '推定1RM', ['100.0']],
+    ['maxWeight', '最大挙上量', ['100']],
+    ['totalVolume', '合計挙上量', ['1,802.5']],
+  ]) {
+    test(`混在した1日分の記録を中央の1点で描く: ${metric}`, () => {
+      const svg = render(buildChartSeries(createMixedLogs(), 'bench', metric), metric);
+      const [dot, ...others] = childrenOf(svg, 'circle');
+
+      assert.equal(svg.tag, 'svg');
+      assert.equal(others.length, 0);
+      assert.equal(Number(dot.attributes.cx), (PLOT_AREA.left + PLOT_AREA.right) / 2);
+      // 目盛りを切りのよい値にするため、縦位置はわずかにずれる
+      const middle = (PLOT_AREA.top + PLOT_AREA.bottom) / 2;
+      assert.ok(Math.abs(Number(dot.attributes.cy) - middle) < 10, dot.attributes.cy);
+      assert.ok(textsOf(svg).includes(`${title}(kg)`));
+      assert.deepEqual(valuesOf(svg), values);
+      assert.match(svg.attributes['aria-label'], new RegExp(`${title}推移.*1日分.*${values[0]}kg`));
+    });
+  }
+
+  test('数千kgの複数日は、3桁区切りの数値と折れ線を描く', () => {
+    const svg = render(createSeries([3500, 4200]), 'totalVolume');
+
+    assert.deepEqual(valuesOf(svg), ['3,500', '4,200']);
+    assert.ok(textsOf(svg).includes('4,000'));
+    assert.equal(childrenOf(svg, 'polyline')[0].attributes.points.split(' ').length, 2);
+    assert.doesNotMatch(JSON.stringify(svg), /NaN|Infinity/);
+  });
+
+  for (const metric of METRIC_KEYS) {
+    test(`0件は「記録がありません」、期間外だけなら案内文: ${metric}`, () => {
+      const empty = render([], metric);
+      assert.equal(empty.tag, 'p');
+      assert.match(empty.textContent, /記録がありません/);
+
+      const outside = render(createSeries([90]), metric, '1w');
+      assert.match(outside.textContent, /選択した期間に記録はありません/);
+    });
+  }
 });
