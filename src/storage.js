@@ -101,6 +101,18 @@ export function migrateData(data) {
 }
 
 /**
+ * 5/3/1の統一ログの元になった logs の記録を返す。
+ * migrateData は logs を先頭に同じ順で並べるため、位置で対応づける（IDは重複し得る）。
+ *
+ * @param {object} data migrateData を通過したアプリデータ
+ * @param {object} workoutLog data.workoutLogs に含まれる記録
+ * @returns {object | undefined} フリー記録や含まれない記録の場合は undefined
+ */
+export function findSourceLog(data, workoutLog) {
+  return data.logs[data.workoutLogs.indexOf(workoutLog)];
+}
+
+/**
  * ユーザー種目を追加した新しいデータを返す。
  *
  * @param {object} data schemaVersion 2 のアプリデータ

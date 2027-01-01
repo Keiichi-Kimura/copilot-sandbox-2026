@@ -17,6 +17,7 @@ import {
   createInitialData,
   createStorage,
   exportData,
+  findSourceLog,
   migrateData,
 } from '../src/storage.js';
 
@@ -332,6 +333,19 @@ describe('既存UIの操作と workoutLogs の整合', () => {
   test('エクスポートは保存前の logs の変更も含める', () => {
     const { text } = exportData(addLog(createInitialData()));
     assert.equal(JSON.parse(text).workoutLogs.length, 1);
+  });
+
+  test('IDが重複していても、統一ログから元の logs の記録を特定する', () => {
+    const added = addLog(createInitialData());
+    const data = migrateData({
+      ...added,
+      logs: [added.logs[0], { ...added.logs[0] }],
+      workoutLogs: [freeEntry],
+    });
+
+    assert.equal(findSourceLog(data, data.workoutLogs[1]), data.logs[1]);
+    assert.equal(findSourceLog(data, data.workoutLogs[2]), undefined);
+    assert.equal(findSourceLog(data, { ...data.workoutLogs[0] }), undefined);
   });
 
   test('同じ日の5/3/1とフリーの記録を合算して集計する', () => {

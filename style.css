@@ -5,6 +5,8 @@
   --muted: #636366;
   --accent: #0060d0;
   --danger: #b3261e;
+  /* カレンダーでフリー記録を示す色 */
+  --free: #b45309;
   --border: #d1d1d6;
   --tap: 48px;
   --tab-height: 56px;
@@ -457,6 +459,172 @@ button.danger {
   background: var(--danger);
 }
 
+/* 7列のセルをできるだけ広くするため、左右の余白を詰める */
+.card.calendar {
+  padding-inline: 6px;
+}
+
+.calendar-nav {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.calendar-nav button {
+  padding-inline: 12px;
+}
+
+.calendar-weekdays,
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.calendar-weekdays {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.calendar-day {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 2px 0;
+  border: 2px solid transparent;
+  color: var(--text);
+  font-weight: 400;
+}
+
+.calendar-day[aria-pressed="true"] {
+  background: #e3eefc;
+  border-color: var(--accent);
+}
+
+.calendar-number {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+
+/* 選択中の枠と重なっても分かるよう、今日は数字を塗りつぶす */
+.calendar-day[aria-current="date"] .calendar-number {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* 記録がない日も数字の位置がそろうように高さを確保する */
+.calendar-marks {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+}
+
+.mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.mark-531 {
+  background: var(--accent);
+}
+
+/* 色だけに頼らず区別できるよう、フリーは四角にする */
+.mark-free {
+  background: var(--free);
+  border-radius: 1px;
+}
+
+.calendar-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-inline: 10px;
+}
+
+.calendar-legend,
+.calendar-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calendar-legend {
+  gap: 16px;
+}
+
+.log-cards,
+.log-sets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.log-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.log-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.log-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.log-head > div {
+  min-width: 0;
+}
+
+.log-name {
+  font-weight: 700;
+}
+
+.badge.mode-531 {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.badge.mode-free {
+  border-color: var(--free);
+  color: var(--free);
+}
+
+.log-sets li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-note {
+  white-space: pre-wrap;
+}
+
 .tab-bar {
   position: fixed;
   inset: auto 0 0;
@@ -471,9 +639,9 @@ button.danger {
 
 .tab-bar button {
   min-height: var(--tab-height);
-  /* 375px以下でもタブ名が折り返さないようにする */
-  padding-inline: 2px;
-  font-size: 13px;
+  /* 5タブでも320px幅に収まり、折り返さないようにする */
+  padding-inline: 0;
+  font-size: 12px;
   white-space: nowrap;
   border: 0;
   border-radius: 0;

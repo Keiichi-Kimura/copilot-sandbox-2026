@@ -1,6 +1,6 @@
 # 5/3/1 トレーニング管理アプリの仕組み
 
-このアプリは、ブラウザだけで動くトレーニング管理アプリです。画面操作は `ui.js`（5/3/1・履歴）、`freeUi.js`（フリー記録）、`exerciseUi.js`（種目管理）、計算とデータ検証は `logic.js`、保存は `storage.js`、グラフは `chart.js`、インターバルタイマーは `timer.js`（計算）と `timerUi.js`（画面・通知）に分かれています。要件は [spec.md](./spec.md) を参照してください。
+このアプリは、ブラウザだけで動くトレーニング管理アプリです。画面操作は `ui.js`（5/3/1・履歴）、`freeUi.js`（フリー記録）、`exerciseUi.js`（種目管理）、`calendarUi.js`（カレンダー）、計算とデータ検証は `logic.js`、カレンダーの日付計算と集計は `calendar.js`、保存は `storage.js`、グラフは `chart.js`、インターバルタイマーは `timer.js`（計算）と `timerUi.js`（画面・通知）に分かれています。要件は [spec.md](./spec.md) を参照してください。
 
 ## ファイル構成
 
@@ -16,11 +16,14 @@
 | [src/ui.js](../src/ui.js) | 他のモジュールをつなぎ、5/3/1・履歴画面とタブ切り替えを制御する。 |
 | [src/freeUi.js](../src/freeUi.js) | フリー記録のセット入力、保存、選択日の記録の表示と削除を行う。 |
 | [src/exerciseUi.js](../src/exerciseUi.js) | 部位ごとの種目一覧、種目の追加と削除を行う。 |
+| [src/calendar.js](../src/calendar.js) | 月間カレンダーの生成と、日付ごとの記録の集計・抽出を行う。 |
+| [src/calendarUi.js](../src/calendarUi.js) | カレンダーと選択日の記録の表示、記録の削除を行う。 |
 | [src/dom.js](../src/dom.js) | 画面モジュール共通のDOM操作を定義する。 |
 | [tests/timer.test.js](../tests/timer.test.js) | タイマーの入力範囲、残り時間、復元判定、終了音データをテストする。 |
 | [tests/logic.test.js](../tests/logic.test.js) | 計算、記録操作、入力・スキーマ検証などをテストする。 |
 | [tests/storage.test.js](../tests/storage.test.js) | モックの保存領域を使い、読み書き、破損時の処理、JSON入出力をテストする。 |
 | [tests/chart.test.js](../tests/chart.test.js) | グラフのデータ抽出、期間、メッセージ、座標計算をテストする。 |
+| [tests/calendar.test.js](../tests/calendar.test.js) | 月間カレンダーの生成と、日付ごとの集計・抽出をテストする。 |
 | [docs/spec.md](./spec.md) | 要件、データ構造、設計方針を定義する。 |
 | [docs/architecture.md](./architecture.md) | この解説ドキュメント。 |
 | [README.md](../README.md) | 起動方法、テスト方法、iPhoneのホーム画面への追加方法を説明する。 |
@@ -107,6 +110,11 @@ Week 1〜3ではAMRAPの実績レップ数に0以上の整数が必要です。D
 - 終了日は通常今日ですが、未来の記録があればその日です。横軸は日数に比例し、6点以下は重ならない数値を表示、7点以上は最新値だけを表示します。
 - `downloadBackup()` は現在のメモリ上のデータを `exportData()` で検証してJSONにし、ダウンロードします。`importBackup()` はファイルを読み、`parseImportData()` で検証し、上書き確認後に `store.importData()` で保存します。不正なファイルや保存失敗時は既存データを変更せずエラーを表示します。
 
+### カレンダー
+
+- `calendarUi.js` はカレンダータブを開くたびに `workoutLogs` から描画し直します。日付は `"YYYY-MM-DD"` の文字列のまま比較し、曜日や月の計算は年・月・日の整数から行うため、タイムゾーンでずれません。
+- 削除は `ui.js` の `deleteWorkoutLog()` が行います。5/3/1の記録は `findSourceLog()` で元の `logs` を特定して削除し、フリー記録は `workoutLogs` から削除します。
+
 ### インターバルタイマー
 
 - `ui.js` が `initRestTimer()` を呼んで初期化します。秒数と音の設定は `settings` に保存し、実行中の状態（終了予定時刻と秒数）は別キー `w531_tracker_timer_v1` に保存します。
@@ -149,6 +157,7 @@ DOMや保存領域に依存しない計算・データ操作です。主要な�
 | --- | --- |
 | `createInitialData()` | なし → 呼び出しごとに独立した初期データ。 |
 | `migrateData(data)` | 検証済みデータ → `schemaVersion: 2` のデータ。何度適用しても同じ結果になる。 |
+| `findSourceLog(data, workoutLog)` | データ・5/3/1の統一ログ → 元になった `logs` の記録。フリー記録は `undefined`。 |
 | `addExercise(data, { name, bodyPart })` | データ・種目名・部位 → ユーザー種目を追加したデータ。 |
 | `archiveExercise(data, exerciseId)` | データ・種目ID → ユーザー種目を `archived: true` にしたデータ。5/3/1種目は例外。 |
 | `exportData(data)` | データ → `{ ok, errors, text }`。検証成功時は整形済みJSON、不正時は `text: null`。 |
@@ -157,6 +166,18 @@ DOMや保存領域に依存しない計算・データ操作です。主要な�
 | `store.load()` | なし → `{ data, status, errors }`。状態は `ok`、`empty`、`corrupted`、`unavailable` のいずれか。 |
 | `store.save(data)` | データ → `{ ok, errors }`。検証後にJSONとして保存する。 |
 | `store.importData(text)` | JSON文字列 → `{ ok, errors, data }`。検証と保存の両方に成功した場合のみ `data` を返す。 |
+
+### [calendar.js](../src/calendar.js)
+
+月は1〜12、日付は `YYYY-MM-DD` です。
+
+| 関数 | 入力 → 出力 |
+| --- | --- |
+| `formatDateKey(year, month, day)` / `parseDateKey(dateKey)` | 年・月・日 / 日付文字列 → 日付文字列 / `{ year, month, day }`。 |
+| `getWeekday(year, month, day)` / `shiftMonth(year, month, delta)` | 日付 / 年月と月数 → 0（日）〜6（土） / `{ year, month }`。 |
+| `createMonthGrid(year, month)` | 年月 → 日曜始まりの週の配列。各日は `{ date, day, inMonth }`。 |
+| `summarizeLogsByDate(workoutLogs)` | 統一ログ → 日付ごとの `{ count, has531, hasFree }` の `Map`。 |
+| `getLogsByDate(workoutLogs, date)` | 統一ログ・日付 → その日の記録。 |
 
 ### [chart.js](../src/chart.js)
 

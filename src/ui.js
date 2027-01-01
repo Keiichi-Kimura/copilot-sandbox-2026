@@ -15,11 +15,18 @@ import {
   upsertLog,
   validateData,
 } from './logic.js';
+import { initCalendar } from './calendarUi.js';
 import { renderChart } from './chart.js';
 import { $, createElement } from './dom.js';
 import { initExercises } from './exerciseUi.js';
 import { initFreeLog } from './freeUi.js';
-import { CORRUPTED_BACKUP_KEY, createStorage, exportData, migrateData } from './storage.js';
+import {
+  CORRUPTED_BACKUP_KEY,
+  createStorage,
+  exportData,
+  findSourceLog,
+  migrateData,
+} from './storage.js';
 import { initRestTimer } from './timerUi.js';
 
 const TOAST_DURATION_MS = 3000;
@@ -296,6 +303,16 @@ function deleteLog(log) {
   renderHistory();
 }
 
+// カレンダーからの削除。5/3/1の記録は logs が正のため、元の記録を削除する
+function deleteWorkoutLog(workoutLog) {
+  if (workoutLog.mode === '531') {
+    deleteLog(findSourceLog(data, workoutLog));
+    return;
+  }
+  const workoutLogs = data.workoutLogs.filter((item) => item !== workoutLog);
+  if (commit({ ...data, workoutLogs }, '記録を削除しました')) freeLog.render();
+}
+
 function updateChart() {
   $('chart-lift-select').value = chartLiftKey;
   for (const button of $('chart-period').children) {
@@ -393,6 +410,7 @@ function renderAll() {
   renderHistory();
   exercisesView.render();
   freeLog.render();
+  calendar.render();
   restTimer.renderSettings();
 }
 
@@ -402,6 +420,8 @@ function selectTab(selected) {
     tab.setAttribute('aria-selected', String(isSelected));
     $(tab.getAttribute('aria-controls')).hidden = !isSelected;
   }
+  // 他のタブで変更した記録を反映する
+  if (selected.id === 'tab-calendar') calendar.render();
   window.scrollTo(0, 0);
 }
 
@@ -461,6 +481,7 @@ function bindEvents() {
     updateResult();
     updateChart();
     freeLog.refreshDate();
+    calendar.render();
   });
 }
 
@@ -471,6 +492,7 @@ const exercisesView = initExercises({
   showToast,
   onChange: () => freeLog.render(),
 });
+const calendar = initCalendar({ getData: () => data, deleteLog: deleteWorkoutLog });
 
 const restTimer = initRestTimer({
   store,

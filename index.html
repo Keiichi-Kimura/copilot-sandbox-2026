@@ -156,6 +156,33 @@
       </div>
     </section>
 
+    <section id="panel-calendar" class="panel" role="tabpanel" aria-labelledby="tab-calendar" hidden>
+      <div class="card calendar">
+        <div class="calendar-nav">
+          <button id="calendar-prev" type="button">＜ 前月</button>
+          <h2 id="calendar-title" aria-live="polite"></h2>
+          <button id="calendar-next" type="button">次月 ＞</button>
+        </div>
+        <div class="calendar-weekdays" aria-hidden="true">
+          <span>日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span>
+        </div>
+        <div id="calendar-grid" class="calendar-grid" role="group" aria-labelledby="calendar-title"></div>
+        <div class="calendar-footer">
+          <p class="muted calendar-legend">
+            <span><span class="mark mark-531" aria-hidden="true"></span>5/3/1</span>
+            <span><span class="mark mark-free" aria-hidden="true"></span>フリー</span>
+          </p>
+          <button id="calendar-today" type="button">今月</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="calendar-day-title" aria-live="polite"></h2>
+        <p id="calendar-empty" class="muted">この日の記録はありません。</p>
+        <ul id="calendar-logs" class="log-cards"></ul>
+      </div>
+    </section>
+
     <section id="panel-exercises" class="panel" role="tabpanel" aria-labelledby="tab-exercises" hidden>
       <form id="exercise-form" class="card">
         <h2>種目を追加</h2>
@@ -226,6 +253,7 @@
   <nav class="tab-bar" role="tablist">
     <button id="tab-workout" type="button" role="tab" aria-selected="true" aria-controls="panel-workout">5/3/1</button>
     <button id="tab-free" type="button" role="tab" aria-selected="false" aria-controls="panel-free">フリー記録</button>
+    <button id="tab-calendar" type="button" role="tab" aria-selected="false" aria-controls="panel-calendar">カレンダー</button>
     <button id="tab-exercises" type="button" role="tab" aria-selected="false" aria-controls="panel-exercises">種目管理</button>
     <button id="tab-history" type="button" role="tab" aria-selected="false" aria-controls="panel-history">履歴・設定</button>
   </nav>
